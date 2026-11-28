@@ -1,8 +1,5 @@
 # Questions and bugs
 
-1. I changed common to Administrative boundaries?
-	- Where should I leave landcover classes, DSM, DEM, calculation tables?
-
 
 2. How to populate the table of Supply and Demand for housing?
 

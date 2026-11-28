@@ -639,6 +639,16 @@ def _layer_count(model, estimates):
         return 0, False
 
 
+# Registered models (importer, API) that are data inputs, not map layers: the PC4/PC6 postcode areas
+# feed the housing price model, the accessibility points/network are results read through the
+# dashboard, and StreetCanyon copies the Street lines (its H/W is read from the street's canyon).
+NOT_ON_MAP = frozenset({
+    'administrative.Postcode4', 'administrative.Postcode6',
+    'builtup.AccessibilityWalk', 'builtup.AccessibilityBike', 'builtup.NetworkEdge',
+    'builtup.StreetCanyon',
+})
+
+
 def available_layers(request):
     """
     Returns a list of all available layers (models with geometry fields).
@@ -662,7 +672,8 @@ def available_layers(request):
 
     vector_models = {
         key: model for key, model in VECTOR_REGISTRY.items()
-        if allowed_app_labels is None or key.split('.')[0] in allowed_app_labels
+        if key not in NOT_ON_MAP
+        and (allowed_app_labels is None or key.split('.')[0] in allowed_app_labels)
     }
     estimates = _row_estimates(vector_models.values())
 
