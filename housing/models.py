@@ -290,7 +290,7 @@ class RentLevel(models.Model):
     """
     Mean monthly rent of the tenants of a municipality and year, per landlord type (CBS StatLine 85950NED
     "Woonlasten", tenants of a housing corporation and tenants of other landlords, all household types;
-    catalog CBS_RentCorporation / CBS_RentPrivate). CBS publishes no rent level below the municipality:
+    catalog CBS_Housing_Costs). CBS publishes no rent level below the municipality:
     the municipality's mean is the rent of every dwelling of that landlord type the tenure draw rents out
     there. The rent is the "totale woonlasten" minus the "bijkomende woonlasten" (energy, water, levies),
     derived in save(). These are the rents of the whole stock (regulated corporation rents pull them
@@ -557,6 +557,56 @@ class PostcodePrice(models.Model):
         constraints = [models.UniqueConstraint(fields=["postcode6", "year"], name="unique_postcode_woz_year")]
 
 
+class TenureIncome(models.Model):
+    """
+    CBS mean net housing cost and woonquote of all households, of owners and of tenants of a municipality and
+    year (StatLine 85950NED "Woonlasten", all household types; catalog CBS_Housing_Costs). The implied annual disposable income of each group (chain.implied_income) is derived in
+    save(); housing.HousingAffordability uses their ratios to split a neighborhood's median income between its
+    renters and owners.
+    """
+    id = models.AutoField(primary_key=True)
+    city = models.ForeignKey("administrative.City", verbose_name="City", on_delete=models.DO_NOTHING)
+    year = models.IntegerField(help_text="Year of the CBS figures")
+    allNetCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean net housing cost of all households, EUR/month (CBS NettoWoonlasten)")
+    allWoonquote_pct = models.FloatField(null=True, blank=True, help_text="Mean woonquote of all households, % (CBS Woonquote)")
+    ownerNetCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean net housing cost of owners, EUR/month")
+    ownerWoonquote_pct = models.FloatField(null=True, blank=True, help_text="Mean woonquote of owners, %")
+    renterNetCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean net housing cost of tenants, EUR/month")
+    renterWoonquote_pct = models.FloatField(null=True, blank=True, help_text="Mean woonquote of tenants, %")
+    allIncome_EUR = models.FloatField(null=True, blank=True, editable=False, help_text="Implied annual disposable income of all households, EUR; derived")
+    ownerIncome_EUR = models.FloatField(null=True, blank=True, editable=False, help_text="Implied annual disposable income of owners, EUR; derived")
+    renterIncome_EUR = models.FloatField(null=True, blank=True, editable=False, help_text="Implied annual disposable income of tenants, EUR; derived")
+    source = models.CharField(max_length=100, default="CBS 85950NED", help_text="Data provider")
+    last_updated = models.DateTimeField(default=timezone.now)
+
+    DERIVED = ("allIncome_EUR", "ownerIncome_EUR", "renterIncome_EUR", "last_updated")
+
+    def save(self, *args, **kwargs):
+        self.allIncome_EUR = chain.implied_income(self.allNetCost_EUR, self.allWoonquote_pct)
+        self.ownerIncome_EUR = chain.implied_income(self.ownerNetCost_EUR, self.ownerWoonquote_pct)
+        self.renterIncome_EUR = chain.implied_income(self.renterNetCost_EUR, self.renterWoonquote_pct)
+        self.last_updated = timezone.now()
+        # update_or_create() (the CBS importer) saves with update_fields = the imported columns only
+        if kwargs.get("update_fields"):
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | set(self.DERIVED)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def for_year(cls, city_id, year):
+        """Record of `year`, else the closest earlier one, else the earliest later one (with the three incomes)."""
+        records = cls.objects.filter(city_id=city_id, allIncome_EUR__isnull=False, ownerIncome_EUR__isnull=False,
+                                     renterIncome_EUR__isnull=False)
+        return records.filter(year__lte=year).order_by("-year").first() or records.order_by("year").first()
+
+    def __str__(self):
+        return f"Tenure income {self.year} for {self.city_id}"
+
+    class Meta:
+        verbose_name = "Tenure income"
+        verbose_name_plural = "Tenure incomes"
+        unique_together = ("city", "year")
+
+
 class HousingAffordability(models.Model):
     id = models.AutoField(primary_key=True)
     neighborhood = models.ForeignKey("administrative.Neighborhood", verbose_name="Neighborhood", on_delete=models.DO_NOTHING)
@@ -570,6 +620,11 @@ class HousingAffordability(models.Model):
     affordabilityIndex = models.FloatField(help_text="Affordability index (median house price divided by median income)")
     affordabilityStressLevel = models.CharField(max_length=50, blank=True, choices=AFFORDABILITY_STRESS_LEVELS, help_text="Affordability stress level: derived in save() from the housing-cost burden and the neighborhood's socio-economic status; a typed value is kept only while the inputs are missing")
     housingCostBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Housing cost (tenure-weighted rent / mortgage x 12) as % of the median annual income; derived")
+    renterBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Rent as % of the renters' share of the median income (needs TenureIncome and a mortgage input); derived")
+    ownerBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Mortgage payment as % of the owners' share of the median income; derived")
+    burdenMethod = models.CharField(max_length=200, blank=True, editable=False, help_text="How housingCostBurden_pct was derived: blended, or split by tenure (chain.TENURE_BURDEN_METHOD); derived")
+    rentUsed = models.FloatField(null=True, blank=True, editable=False, help_text="Monthly rent per household the burden used: the median of the neighborhood's stored rentals (at least chain.MIN_RENTALS_FOR_MEDIAN), else medianRent; derived")
+    rentSource = models.CharField(max_length=100, blank=True, editable=False, help_text="Where rentUsed comes from; derived")
     sesUsed = models.FloatField(null=True, blank=True, editable=False, help_text="CBS socio-economic status score used for the stress level (None: no social profile); derived")
     sesModifier = models.FloatField(null=True, blank=True, editable=False, help_text="Factor the SES score put on the cost burden; derived")
     stressMethod = models.CharField(max_length=100, blank=True, editable=False, help_text="Method and parameters that produced the stress level (housing/calculations/chain.py::STRESS_METHOD)")
@@ -588,16 +643,40 @@ class HousingAffordability(models.Model):
         (housing/calculations/chain.py). Without a usable income or cost the
         stored level is kept.
 
+        The rent is the median of the neighborhood's stored rentals (housing.Rentals: per household, like the income) when
+        it has at least chain.MIN_RENTALS_FOR_MEDIAN of them, else the typed medianRent (chain.affordability_rent);
+        which one is kept in rentUsed / rentSource.
+
         DAG edges: Income_Expenses -> Affordability_Stress
                    Social_Profile  -> Affordability_Stress
+                   Rent            -> Income_Expenses
+
+        With the CBS incomes of renters and owners (TenureIncome) the median income is split between them and the
+        burden is the rental-share-weighted mean of the renters' (rent) and the owners' (mortgage) burdens
+        (chain.tenure_burdens), both kept in renterBurden_pct / ownerBurden_pct; without them (or without a mortgage)
+        the blended burden is used.
         """
         self.affordabilityIndex = self.medianHousePrice / self.medianIncome if self.medianIncome != 0 else 0 #TODO: check if this is the right way to calculate the affordability index, or if we should use median disposable income instead of median income
         self.medianDisposableIncome = self.medianIncome - self.medianExpenditure
         profile = NeighborhoodSocialProfile.objects.filter(neighborhood_id=self.neighborhood_id).first()
         ses = profile.socioEconomicStatus if profile else None
         share = profile.rentalHousing_pct if profile else None
-        burden = chain.housing_cost_burden(
-            chain.monthly_housing_cost(self.medianRent, self.medianMortgage, share), self.medianIncome)
+        rents = Rentals.objects.filter(property__building__neighborhood_id=self.neighborhood_id).values_list("monthlyRent", flat=True)
+        self.rentUsed, self.rentSource = chain.affordability_rent(rents, self.medianRent)
+        blended = chain.housing_cost_burden(
+            chain.monthly_housing_cost(self.rentUsed, self.medianMortgage, share), self.medianIncome)
+        # split by tenure where CBS has the incomes of renters and owners of the municipality
+        from administrative.models import Neighborhood
+
+        tenure = TenureIncome.for_year(
+            Neighborhood.objects.filter(pk=self.neighborhood_id).values_list("district__city_id", flat=True).first(), self.year)
+        factors = (chain.tenure_income_factors(tenure.renterIncome_EUR, tenure.ownerIncome_EUR, tenure.allIncome_EUR, share)
+                   if tenure else None)
+        renter_burden, owner_burden, split = chain.tenure_burdens(self.rentUsed, self.medianMortgage, self.medianIncome, share, factors)
+        burden = split if split is not None else blended
+        self.renterBurden_pct = None if renter_burden is None else round(renter_burden * 100, 2)
+        self.ownerBurden_pct = None if owner_burden is None else round(owner_burden * 100, 2)
+        self.burdenMethod = chain.TENURE_BURDEN_METHOD if split is not None else "blended: tenure-weighted rent / mortgage over the median income"
         level = chain.affordability_stress_level(burden, ses)
         if level is not None:
             self.housingCostBurden_pct = round(burden * 100, 2)

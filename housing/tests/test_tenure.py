@@ -3,6 +3,7 @@ Tenure and rent: the random draw of the rented dwellings from the CBS rental sha
 neighborhood), the CBS rent per municipality, and the staff endpoint.
 """
 import random
+from unittest import mock
 from collections import Counter
 
 from django.conf import settings
@@ -16,7 +17,7 @@ from builtup.models import Building, Property
 from watersupply.tests.factories import make_city, make_neighborhood, make_polygon
 
 from housing.calculations import chain, tenure
-from housing.models import NeighborhoodSocialProfile, RentLevel, Rentals
+from housing.models import NeighborhoodSocialProfile, RentLevel, Rentals, TenureIncome
 
 SRID = settings.COORDINATE_SYSTEM
 DWELLING = ["Residential function"]
@@ -198,3 +199,175 @@ class TenureEndpointTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["seed"], 3)
         self.assertEqual(client.post(self.url, {"seed": "x"}).status_code, 400)
+
+
+class AffordabilityBase(TestCase):
+    """A neighborhood with a building and a typed-rent affordability record."""
+
+    def setUp(self):
+        from housing.models import HousingAffordability
+
+        self.city = make_city(id=153, cityName="Enschede", geom=make_polygon(257000.0, 470000.0, 2000))
+        self.hood = make_neighborhood(id="BU01530101", city=self.city, geom=make_polygon(257000.0, 470000.0, 1000))
+        self.building = Building.objects.create(id=1, buildingType="residential", usageFunction=DWELLING,
+                                                geom=make_polygon(257000.0, 470000.0, 30))
+        self.record = HousingAffordability.objects.create(
+            neighborhood=self.hood, year=2024, medianIncome=36000.0, medianExpenditure=20000.0, medianRent=1200.0,
+            medianMortgage=0.0, medianHousePrice=300000.0, medianDisposableIncome=0.0, affordabilityIndex=0.0)
+
+    def rental(self, i, rent):
+        prop = Property.objects.create(name="p", grossArea=90.0, usageFunction=DWELLING, building=self.building,
+                                       geom=Point(257000.0 + i % 29, 470000.0 + i // 29, srid=SRID))
+        return Rentals.objects.create(property=prop, monthlyRent=rent)
+
+
+class AffordabilityRentTests(AffordabilityBase):
+    """Rent -> Income_Expenses: the burden uses the median of the neighborhood's stored rentals."""
+
+    def test_the_median_function(self):
+        self.assertEqual(chain.median([3, 1, 2]), 2)
+        self.assertEqual(chain.median([1, 2, 3, 10]), 2.5)
+        self.assertIsNone(chain.median([]))
+
+    def test_the_rent_comes_from_the_rentals_only_from_the_minimum_and_else_from_the_input(self):
+        rents = [500.0] * chain.MIN_RENTALS_FOR_MEDIAN
+        self.assertEqual(chain.affordability_rent(rents, 1200.0), (500.0, chain.RENT_FROM_RENTALS))
+        self.assertEqual(chain.affordability_rent(rents[:-1], 1200.0), (1200.0, chain.RENT_FROM_INPUT))
+        self.assertEqual(chain.affordability_rent([], None), (None, None))
+        self.assertEqual(chain.affordability_rent([None, -5.0] + rents[:-1], 1200.0)[1], chain.RENT_FROM_INPUT)
+
+    def test_few_rentals_keep_the_typed_rent(self):
+        self.rental(0, 400.0)
+        self.record.save()
+        self.record.refresh_from_db()
+        self.assertEqual((self.record.rentUsed, self.record.rentSource), (1200.0, chain.RENT_FROM_INPUT))
+        self.assertEqual(self.record.housingCostBurden_pct, 40.0)             # 12 x 1 200 / 36 000
+
+    def test_the_median_of_enough_rentals_replaces_it_and_a_saved_rental_refreshes_the_record(self):
+        for i in range(chain.MIN_RENTALS_FOR_MEDIAN - 1):
+            self.rental(i, 600.0)
+        self.record.refresh_from_db()
+        self.assertEqual(self.record.rentSource, chain.RENT_FROM_INPUT)       # below the minimum: the typed rent
+        self.rental(99, 600.0)                                                # the receiver re-derives the record
+        self.record.refresh_from_db()
+        self.assertEqual((self.record.rentUsed, self.record.rentSource), (600.0, chain.RENT_FROM_RENTALS))
+        self.assertEqual(self.record.medianRent, 1200.0)                      # the input is kept
+        self.assertEqual(self.record.housingCostBurden_pct, 20.0)             # 12 x 600 / 36 000
+        self.assertEqual(self.record.affordabilityStressLevel, "low")
+
+    def test_the_assignment_refreshes_the_affordability(self):
+        city_rent = RentLevel.objects.create(city=self.city, year=2024, corpTotalCost_EUR=820, corpAncillaryCost_EUR=220, corpHouseholds=1000,
+                                             privateTotalCost_EUR=820, privateAncillaryCost_EUR=220, privateHouseholds=0)
+        Postcode6.objects.create(code="7511AA", dataYear=2023, rental_pct=100.0, geom=make_polygon(257000.0, 470000.0, 100))
+        for i in range(chain.MIN_RENTALS_FOR_MEDIAN):
+            Property.objects.create(name="p", grossArea=90.0, usageFunction=DWELLING, postalCode="7511AA", building=self.building,
+                                    geom=Point(257000.0 + i % 29, 470000.0 + i // 29, srid=SRID))
+        tenure.assign_tenure()
+        self.record.refresh_from_db()
+        self.assertEqual((self.record.rentUsed, self.record.rentSource), (600.0, chain.RENT_FROM_RENTALS))
+        self.assertEqual(city_rent.corpRent, 600.0)
+
+
+class TenureSplitTests(SimpleTestCase):
+
+    def test_implied_income_is_net_cost_over_woonquote(self):
+        self.assertAlmostEqual(chain.implied_income(510.0, 29.3), 12 * 510 / 0.293)     # Enschede tenants 2024
+        self.assertIsNone(chain.implied_income(510.0, None))
+        self.assertIsNone(chain.implied_income(510.0, 0))
+
+    def test_the_factors_redistribute_the_median_income_at_the_rental_share(self):
+        renters, owners = chain.tenure_income_factors(20000.0, 40000.0, 30000.0, 50.0)
+        self.assertAlmostEqual(0.5 * renters + 0.5 * owners, 1.0)
+        self.assertAlmostEqual(owners / renters, 2.0)                                    # the CBS ratio is kept
+        renters, owners = chain.tenure_income_factors(20000.0, 40000.0, 30000.0, 80.0)
+        self.assertAlmostEqual(0.8 * renters + 0.2 * owners, 1.0)
+        self.assertIsNone(chain.tenure_income_factors(None, 40000.0, 30000.0, 50.0))
+
+    def test_burdens_use_each_groups_income_and_combine_by_rental_share(self):
+        factors = chain.tenure_income_factors(20000.0, 40000.0, 30000.0, 50.0)           # renters 2/3, owners 4/3
+        renter, owner, combined = chain.tenure_burdens(800.0, 1200.0, 36000.0, 50.0, factors)
+        self.assertAlmostEqual(renter, 12 * 800 / (36000 * 2 / 3))                       # 40 %
+        self.assertAlmostEqual(owner, 12 * 1200 / (36000 * 4 / 3))                       # 30 %
+        self.assertAlmostEqual(combined, 0.35)
+        self.assertEqual(chain.tenure_burdens(800.0, None, 36000.0, 50.0, factors)[2], None)   # no mortgage: no combined
+        self.assertEqual(chain.tenure_burdens(800.0, 1200.0, 36000.0, 50.0, None), (None, None, None))
+
+
+class AffordabilitySplitTests(AffordabilityBase):
+    """HousingAffordability.save() with the CBS incomes of renters and owners."""
+
+    def setUp(self):
+        from housing.models import NeighborhoodSocialProfile, TenureIncome
+
+        super().setUp()
+        self.record.delete()
+        NeighborhoodSocialProfile.objects.create(neighborhood=self.hood, rentalHousing_pct=50.0, geom=self.hood.geom)
+        # implied disposable incomes (EUR/year): renters 20 000, owners 40 000, all 30 000
+        TenureIncome.objects.create(city=self.city, year=2024, allNetCost_EUR=500.0, allWoonquote_pct=20.0,
+                                    ownerNetCost_EUR=1000.0, ownerWoonquote_pct=30.0, renterNetCost_EUR=500.0, renterWoonquote_pct=30.0)
+
+    def make(self, mortgage):
+        from housing.models import HousingAffordability
+
+        return HousingAffordability.objects.create(
+            neighborhood=self.hood, year=2024, medianIncome=36000.0, medianExpenditure=20000.0, medianRent=800.0,
+            medianMortgage=mortgage, medianHousePrice=300000.0, medianDisposableIncome=0.0, affordabilityIndex=0.0)
+
+    def test_the_model_derives_the_implied_incomes(self):
+        from housing.models import TenureIncome
+
+        row = TenureIncome.objects.get()
+        self.assertAlmostEqual(row.renterIncome_EUR, 12 * 500 / 0.30)
+        self.assertAlmostEqual(row.ownerIncome_EUR, 12 * 1000 / 0.30)
+        self.assertAlmostEqual(row.allIncome_EUR, 12 * 500 / 0.20)
+
+    def test_the_stored_burdens_follow_the_split(self):
+        record = self.make(mortgage=1200.0)
+        # the ratios: renters 20 000 / 30 000, owners 40 000 / 30 000 -> as in the equation test above
+        self.assertEqual(record.burdenMethod, chain.TENURE_BURDEN_METHOD)
+        self.assertEqual((record.renterBurden_pct, record.ownerBurden_pct), (40.0, 30.0))   # 9 600 / 24 000, 14 400 / 48 000
+        self.assertEqual(record.housingCostBurden_pct, 35.0)                              # the mean at 50 % rented
+        self.assertEqual(record.affordabilityStressLevel, "moderate")
+
+    def test_without_a_mortgage_the_blended_burden_is_kept(self):
+        record = self.make(mortgage=0.0)
+        self.assertIsNone(record.ownerBurden_pct)
+        self.assertTrue(record.burdenMethod.startswith("blended"))
+        self.assertEqual(record.housingCostBurden_pct, 26.67)                             # 12 x 800 / 36 000
+
+    def test_without_tenure_incomes_the_blended_burden_is_kept(self):
+        from housing.models import TenureIncome
+
+        TenureIncome.objects.all().delete()
+        record = self.make(mortgage=1200.0)
+        self.assertIsNone(record.renterBurden_pct)
+        self.assertTrue(record.burdenMethod.startswith("blended"))
+
+
+class WoonlastenImportTests(TestCase):
+    """One CBS table (85950NED), one import: RentLevel and TenureIncome."""
+
+    def rows(self):
+        def row(group, households, total, ancillary, net, quote, region="GM0153"):
+            return {"RegioS": region, "Perioden": "2024JJ00", "EigenaarHuurder": group, "AantalHuishoudens_1": households,
+                    "TotaleWoonlasten_2": total, "BijkomendeWoonlasten_4": ancillary, "NettoWoonlasten_3": net, "Woonquote_5": quote}
+        return [row("A047047", 24.3, 652, 220, 432, 27.8), row("A047048", 7.0, 1015, 234, 780, 34.5),
+                row("T001096", 66.6, 847, 245, 601, 24.1), row("A025403", 35.4, 947, 265, 682, 19.6),
+                row("A025404", 31.2, 733, 223, 510, 29.3), row("A025404", 5.0, 700, 200, 500, 30.0, region="GM9999"),
+                row("A099999", 1.0, 1, 1, 1, 1)]
+
+    def test_one_import_fills_both_models_for_the_stored_cities_only(self):
+        from importer import cbs_woonlasten
+
+        make_city(id=153, cityName="Enschede", geom=make_polygon(257000.0, 470000.0, 2000))
+        response = mock.Mock()
+        response.raise_for_status = mock.Mock()
+        response.json = mock.Mock(side_effect=lambda: {"value": self.rows()})
+        with mock.patch("importer.cbs_woonlasten.requests.get", return_value=response) as get:
+            result = cbs_woonlasten.fetch({})
+        self.assertEqual(result.status, "success")
+        self.assertEqual(get.call_count, len(cbs_woonlasten.GROUPS))          # one request per group, one import
+        rent, tenure = RentLevel.objects.get(city_id=153, year=2024), TenureIncome.objects.get(city_id=153, year=2024)
+        self.assertEqual((rent.corpRent, rent.privateRent, rent.corpHouseholds), (432, 781, 24300))
+        self.assertAlmostEqual(tenure.renterIncome_EUR, 12 * 510 / 0.293)
+        self.assertEqual(RentLevel.objects.count(), 1)                          # the other city is not stored

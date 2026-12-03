@@ -136,7 +136,8 @@ EDGE_STATUS = {
         "CBS socio-economic status raises the cost burden of below-average neighborhoods (+10 %/SD, clamped at 2 SD; calibration assumption)."),
     ("Mortgage", "Affordability_Stress"): (G, "", "Mortgage payments not read by HousingAffordability."),
     ("Mortgage", "Income_Expenses"): (G, "", "Mortgage payments not read by HousingAffordability."),
-    ("Rent", "Income_Expenses"): (G, "", "Rentals not read by HousingAffordability."),
+    ("Rent", "Income_Expenses"): (P, "HousingAffordability.save() -> housing/calculations/chain.py::affordability_rent; receiver housing/signals.py::rental_changed",
+                                  "The median of the neighborhood's stored rentals (at least 30, else the typed median rent) is the rent of the burden; mortgage and water tariff still do not reach it."),
     ("Central_Bank", "Mortgage"): (G, "", "CentralBankPolicy shown next to averaged Mortgage rows; no payment derived from rate / LTV / LTI."),
     ("Credit_Supply", "Mortgage"): (G, "", "CreditSupplyConditions shown, never used in a derivation."),
     # ── Water demand / supply ────────────────────────────────────────────

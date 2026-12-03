@@ -467,6 +467,8 @@
     </div>
     <div style="margin-top:6px; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
       {{ indicators.neighborhoods_reported }} neighborhoods reporting · median income € {{ indicators.median_income|default:"–" }}
+      {% if indicators.renter_burden_pct or indicators.owner_burden_pct %}<br>Housing cost burden: renters {{ indicators.renter_burden_pct|default:"–" }}% · owners {{ indicators.owner_burden_pct|default:"–" }}% of their income (mean of the neighborhoods)
+      {% endif %}
     </div>
   </div>
 

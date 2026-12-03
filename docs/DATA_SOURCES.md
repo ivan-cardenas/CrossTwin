@@ -6,7 +6,7 @@ do not edit by hand. Stored rows record their own source (dataset key, scene, st
 
 ## 1. Importer catalog (Retrieve Data from APIs)
 
-90 datasets from 12 providers.
+89 datasets from 12 providers.
 
 ### Publieke Dienstverlening Op de Kaart
 
@@ -48,9 +48,8 @@ Dutch national statistics data platform. Open data, no authentication required. 
 | `CBS_HouseholdPopulationObserved` | Observed population 2014-2022 (03759NED) | Housing | `housing.HouseholdSize` | CBS table `03759NED` |
 | `CBS_Households` | Private households 2014- (86291NED) | Housing | `housing.HouseholdSize` | CBS table `86291NED` |
 | `CBS_Housing` | Housing Lifecycle (86098NED) | Housing | `housing.HousingSupplyDemand` | CBS table `86098NED` |
+| `CBS_Housing_Costs` | Rent and housing cost burden by tenure 2015- (85950NED) | Housing | `housing.RentLevel` | CBS table `85950NED` |
 | `CBS_OnePersonHouseholds` | One-person households 2014- (86291NED) | Housing | `housing.HouseholdSize` | CBS table `86291NED` |
-| `CBS_RentCorporation` | Rent, housing corporation tenants 2015- (85950NED) | Housing | `housing.RentLevel` | CBS table `85950NED` |
-| `CBS_RentPrivate` | Rent, private-landlord tenants 2015- (85950NED) | Housing | `housing.RentLevel` | CBS table `85950NED` |
 | `CBS_WOZ_2019` | WOZ value per neighborhood 2019 (84583NED) | Housing | `housing.WOZValue` | CBS table `84583NED` |
 | `CBS_WOZ_2020` | WOZ value per neighborhood 2020 (84799NED) | Housing | `housing.WOZValue` | CBS table `84799NED` |
 | `CBS_WOZ_2021` | WOZ value per neighborhood 2021 (85039NED) | Housing | `housing.WOZValue` | CBS table `85039NED` |
@@ -196,7 +195,7 @@ Dutch national institute for public health and the environment. Open WFS data, n
 | Copernicus Data Space (openEO, catalogue) | ESA / Copernicus | https://openeo.dataspace.copernicus.eu, https://catalogue.dataspace.copernicus.eu/odata/v1/Products | importer (sentinel2_* entries) | Sentinel-2 L2A indices (NDVI, NDWI, moisture, albedo, true colour). |
 | CBS StatLine OData | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/, https://opendata.cbs.nl/ODataFeed/OData/ | importer (CBS_* entries) | Tables 86098NED, 86291NED, 85173NED and others. |
 | CBS Kerncijfers wijken en buurten 2019-2024 (WOZ value per buurt) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/{84583NED,84799NED,85039NED,85318NED,85618NED,85984NED}/TypedDataSet | importer/cbs_woz.py (CBS_WOZ_<year> entries) -> housing.WOZValue | Mean WOZ value of the dwellings (x 1 000 EUR) and the dwelling stock; no value below 20 dwellings. Column keys differ per table year. |
-| CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet | importer (CBS_RentCorporation, CBS_RentPrivate) -> housing.RentLevel; housing/calculations/tenure.py | Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there. |
+| CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet | importer/cbs_woonlasten.py (CBS_Housing_Costs) -> housing.RentLevel, housing.TenureIncome; housing/calculations/tenure.py | Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there. |
 | Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398) | Pararius | https://flo.uri.sh/visualisation/30423398/embed | importer/pararius_rent.py (PARARIUS_RENT) -> housing.MarketRent; housing/calculations/tenure.py | Quarterly asking rent per m2 per month of 37 cities and the national mean, from Q1 2021. Commercial figures published by Pararius: keep the source label; the chart is read from the public embed page. |
 | CBS StatLine 85773ENG: existing own homes, price indices 2020=100 | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet | importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex | National annual price index of the selling prices, homes sold and average purchase price. |
 | DNB MFI interest rate statistics (household deposits and loans, month) | De Nederlandsche Bank | https://www.dnb.nl/en/statistics/ (downloaded JSON export, table 5_2_7_1_BVR) | importer/dnb_mortgage.py (DNB_MORTGAGE_RATE) -> housing.MortgageRate | Monthly interest rates on loans for house purchase, new business and outstanding, by maturity and rate fixation. |

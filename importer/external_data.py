@@ -3140,6 +3140,10 @@ def import_dataset(
         from . import cbs_woz
         return cbs_woz.fetch(dataset, bbox)
 
+    elif source == "CBS" and fmt == "odata_woonlasten":
+        from . import cbs_woonlasten
+        return cbs_woonlasten.fetch(dataset, bbox)
+
     elif source == "CBS" and fmt == "odata_hpi":
         from . import cbs_hpi
         return cbs_hpi.fetch(dataset, bbox)

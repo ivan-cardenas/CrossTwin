@@ -126,7 +126,9 @@ class MarketRentTenureTests(TestCase):
     def test_without_an_asking_rent_the_cbs_private_rent_stays(self):
         result = tenure.assign_tenure()
         self.assertEqual(result["market_rent"], 0)
-        self.assertEqual({r.monthlyRent for r in Rentals.objects.all()}, {800.0})
+        rents = {r.property_id: r.monthlyRent for r in Rentals.objects.all()}
+        self.assertAlmostEqual(sum(rents.values()) / len(rents), 800.0)          # the CBS mean is kept ...
+        self.assertAlmostEqual(rents[self.pks[0]] / rents[self.pks[1]], 80.0 / 90.0)   # ... scaled by area (80 m2 living, 90 m2 gross)
 
 
 class RentCurveTests(SimpleTestCase):
@@ -195,3 +197,34 @@ class RentDashboardTests(TestCase):
         self.assertIsNone(indicators.rent_at_year(history, 2023))
         self.assertEqual(indicators.rent_chart(history, 2023), (None, ''))
 
+
+
+class AreaScaledRentTests(TestCase):
+
+    def test_the_equation_keeps_the_group_mean(self):
+        areas = [50.0, 100.0, 150.0]
+        mean = sum(areas) / 3
+        rents = [chain.area_scaled_rent(600.0, a, mean) for a in areas]
+        self.assertEqual(rents, [300.0, 600.0, 900.0])
+        self.assertAlmostEqual(sum(rents) / 3, 600.0)
+        self.assertEqual(chain.area_scaled_rent(600.0, None, mean), 600.0)
+        self.assertEqual(chain.area_scaled_rent(600.0, 80.0, 0), 600.0)
+        self.assertIsNone(chain.area_scaled_rent(None, 80.0, mean))
+
+    def test_the_cbs_rents_follow_the_area_and_keep_their_mean(self):
+        city = make_city(id=153, cityName="Enschede", geom=make_polygon(257000.0, 470000.0, 2000))
+        make_neighborhood(id="BU01530101", city=city, geom=make_polygon(257000.0, 470000.0, 1000))
+        building = Building.objects.create(id=1, buildingType="residential", usageFunction=DWELLING,
+                                           geom=make_polygon(257000.0, 470000.0, 30))
+        Postcode6.objects.create(code="7511AA", dataYear=2023, rental_pct=100.0, geom=make_polygon(257000.0, 470000.0, 100))
+        RentLevel.objects.create(city=city, year=2024, corpTotalCost_EUR=620, corpAncillaryCost_EUR=220, corpHouseholds=1000,
+                                 privateTotalCost_EUR=1020, privateAncillaryCost_EUR=220, privateHouseholds=0)   # all corporation, rent 400
+        small, large = [Property.objects.create(name="p", grossArea=area, livingArea=None, usageFunction=DWELLING, postalCode="7511AA",
+                                                building=building, geom=Point(257000.0 + i, 470000.0, srid=SRID)).pk
+                        for i, area in enumerate([50.0, 150.0])]
+        result = tenure.assign_tenure()
+        rents = {r.property_id: r for r in Rentals.objects.all()}
+        self.assertEqual(result["area_scaled"], 2)
+        self.assertEqual((rents[small].monthlyRent, rents[large].monthlyRent), (200.0, 600.0))   # 400 x 50 / 100, 400 x 150 / 100
+        self.assertEqual(sum(r.monthlyRent for r in rents.values()) / 2, 400.0)
+        self.assertIn("x area / mean area", rents[small].method)

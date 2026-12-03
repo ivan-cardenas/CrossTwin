@@ -83,6 +83,88 @@ def monthly_housing_cost(rent, mortgage, rental_share_pct=None):
     return share * rent + (1.0 - share) * mortgage
 
 
+# A neighborhood's median rent is taken from its stored rentals only from this many: a median of a handful of
+# generated rents says little about the neighborhood. An assumption (no published value): below it the stored
+# input is used. A calibration parameter to test in a sensitivity run, not a measured value.
+MIN_RENTALS_FOR_MEDIAN = 30
+RENT_FROM_RENTALS = "median of the neighborhood's stored rentals"
+RENT_FROM_INPUT = "stored median rent (input)"
+
+
+def median(values):
+    """Median of a list of numbers; None for an empty list."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def affordability_rent(rental_rents, stored_rent, minimum=MIN_RENTALS_FOR_MEDIAN):
+    """
+    (monthly rent per household, source) the affordability burden uses: the median of the neighborhood's stored
+    rentals (rent of a dwelling = what its household pays) when there are at least `minimum`, else the typed
+    median rent, else (None, None). The rent is per household like the median income it is compared with.
+
+    DAG edge: Rent -> Income_Expenses
+    """
+    rents = [r for r in rental_rents if r is not None and r > 0]
+    if len(rents) >= minimum:
+        return median(rents), RENT_FROM_RENTALS
+    if stored_rent and stored_rent > 0:
+        return stored_rent, RENT_FROM_INPUT
+    return None, None
+
+
+def implied_income(net_cost, woonquote_pct):
+    """
+    Annual disposable household income of a group, EUR, implied by CBS: the mean net housing cost (netto
+    woonlasten, per month) over the mean woonquote (net housing cost as % of the disposable income). A ratio of
+    two means, so only an approximation of the mean income (CBS's woonquote is a mean of household ratios); it is
+    used as a relative size between tenures, not as an income level. None without both.
+    """
+    if not net_cost or not woonquote_pct or net_cost <= 0 or woonquote_pct <= 0:
+        return None
+    return 12.0 * net_cost / (woonquote_pct / 100.0)
+
+
+def tenure_income_factors(renter_income, owner_income, all_income, renter_share_pct=None):
+    """
+    (renters, owners) factors on a neighborhood's median household income: the implied income of the tenure over
+    that of all households of the municipality, rescaled so that the household-weighted mean of the two factors is
+    1 at the neighborhood's rental share (the split redistributes the median income, it does not change it).
+    None without the three incomes. An unknown share counts as 50 %, like monthly_housing_cost.
+    """
+    if not renter_income or not owner_income or not all_income or all_income <= 0:
+        return None
+    share = 0.5 if renter_share_pct is None else min(max(renter_share_pct, 0.0), 100.0) / 100.0
+    renters, owners = renter_income / all_income, owner_income / all_income
+    scale = share * renters + (1.0 - share) * owners
+    return renters / scale, owners / scale
+
+
+def tenure_burdens(rent, mortgage, median_income, renter_share_pct, factors):
+    """
+    (renter burden, owner burden, combined burden), shares of the income (0.3 = 30 %): the rent over the renters'
+    income and the mortgage payment over the owners' income, the incomes being the median household income times the
+    tenure factors (tenure_income_factors); the combined burden is the mean of the two weighted by the rental share.
+    Any part without its input is None; the caller keeps the blended burden (housing_cost_burden) when the
+    combined one is None.
+
+    DAG edge: Rent -> Income_Expenses
+    """
+    if not factors or not median_income or median_income <= 0:
+        return None, None, None
+    share = 0.5 if renter_share_pct is None else min(max(renter_share_pct, 0.0), 100.0) / 100.0
+    renter = housing_cost_burden(rent, median_income * factors[0])
+    owner = housing_cost_burden(mortgage, median_income * factors[1])
+    combined = share * renter + (1.0 - share) * owner if renter is not None and owner is not None else None
+    return renter, owner, combined
+
+
+TENURE_BURDEN_METHOD = "rent / renters' income, mortgage / owners' income (CBS 85950NED woonquote ratios), weighted by rental share (v1)"
+
+
 def housing_cost_burden(monthly_cost, annual_income):
     """Share of the annual income spent on housing (None without both inputs)."""
     if not monthly_cost or not annual_income or annual_income <= 0:
@@ -723,6 +805,18 @@ def relative_rent_factor(modelled_price, city_mean_price):
     if not modelled_price or not city_mean_price or modelled_price <= 0 or city_mean_price <= 0:
         return 1.0
     return modelled_price / city_mean_price
+
+
+def area_scaled_rent(mean_rent, area_sqm, mean_area_sqm):
+    """
+    Rent of a dwelling from the CBS mean rent of its group: the mean times the dwelling's area over the mean area of
+    the group's dwellings, so the group's mean rent stays the CBS figure while a larger dwelling pays more. The mean
+    rent unchanged where an area is missing. CBS publishes the rent per household, not per m2: this assumes the rent
+    is proportional to the area within the group.
+    """
+    if not mean_rent or not area_sqm or not mean_area_sqm or area_sqm <= 0 or mean_area_sqm <= 0:
+        return mean_rent
+    return mean_rent * area_sqm / mean_area_sqm
 
 
 def rent_terms(monthly_rent, price):

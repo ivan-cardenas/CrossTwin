@@ -40,7 +40,7 @@ from administrative.models import Neighborhood
 
 from .models import (
     HouseholdSize, HousingAffordability, HousingProject, HousingSupplyDemand,
-    NeighborhoodSocialProfile, ResidentialProperty,
+    NeighborhoodSocialProfile, Rentals, ResidentialProperty,
 )
 
 logger = logging.getLogger(__name__)
@@ -204,6 +204,29 @@ def household_size_changed(sender, instance, raw=False, **kwargs):
     """
     if not raw:
         _refresh_city_housing(instance.city_id)
+
+
+# ── rent -> affordability (income / expenses) ────────────────────────
+
+@receiver(post_save, sender=Rentals, dispatch_uid="housing_rental_saved")
+@receiver(post_delete, sender=Rentals, dispatch_uid="housing_rental_deleted")
+def rental_changed(sender, instance, raw=False, **kwargs):
+    """
+    A neighborhood's median rent is that of its stored rentals, so a saved or deleted rental re-derives the
+    affordability records of its neighborhood. Failures never block the rental. The tenure assignment writes with
+    bulk_create (no signals) and refreshes the neighborhoods itself (housing/calculations/tenure.py).
+
+    DAG edge: Rent -> Income_Expenses
+    """
+    if raw:
+        return
+    try:
+        neighborhood_id = (Property.objects.filter(pk=instance.property_id)
+                           .values_list('building__neighborhood_id', flat=True).first())
+        if neighborhood_id:
+            _refresh_neighborhood_affordability(neighborhood_id)
+    except Exception:   # noqa: BLE001 - never block the rental that caused it
+        logger.exception("Affordability refresh after a rental change failed")
 
 
 # ── socio-economic status -> affordability stress ────────────────────

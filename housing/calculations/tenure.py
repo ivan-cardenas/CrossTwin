@@ -14,21 +14,27 @@ dwelling is counted but gets no row (Rentals needs a rent). A private rental in 
 rent per m2 (housing.MarketRent, Pararius, newest quarter) pays that rent times its own area (living area,
 else gross area) and times the dwelling's modelled price over the city's mean modelled price (the active WOZ
 fit: accessibility, construction year, energy label, ...; 1 without it), like the WOZ value per m2 prices a
-dwelling from its area; the CBS rent is the fallback.
+dwelling from its area. The other rentals (corporation, or private without a quote) get the CBS mean rent of their
+landlord type scaled by area: the mean times the dwelling's area over the mean area of the city's rentals of that
+type (chain.area_scaled_rent), so the group's mean rent stays the CBS figure.
 
 The result is stored as housing.Rentals rows with generated = True and the method (share, rent year,
 seed), replacing the rows of an earlier run for the same dwellings. Rows entered by hand stay, and a
 dwelling that has one is not drawn again (it is rented, whatever the share says).
 
 DAG edge: Property -> Rent (assignment run by staff from the housing dashboard; no receiver)
+          Rent -> Income_Expenses (the neighborhoods' affordability records are re-derived afterwards)
 """
 
+import logging
 from collections import defaultdict
 
 from django.db import transaction
 from django.utils import timezone
 
 from . import chain
+
+logger = logging.getLogger(__name__)
 
 DWELLING = "Residential function"   # BAG woonfunctie label in Property.usageFunction
 CHUNK = 5000                        # rows per delete / insert
@@ -169,6 +175,22 @@ def assign_tenure(city_id=None, seed=chain.TENURE_SEED):
             r.method = (f"{r.method.split('; rent ')[0]}; private rent {quote.source} Q{quote.quarter} {quote.year}"
                         f" x {relative:.2f} (modelled price relative to the city) x area; seed {seed}; {chain.TENURE_METHOD}")[:255]
             priced += 1
+
+    # the CBS rents are means per household: scale them by area within each city and landlord type, relative to the mean
+    # area of those rentals (the group's mean rent stays the CBS figure); rents priced per m2 above already follow the area
+    groups = defaultdict(list)
+    for r in new:
+        if "Pararius" not in r.method and areas_sqm.get(r.property_id):
+            groups[(row_city[r.property_id], r.landlord)].append(areas_sqm[r.property_id])
+    mean_area = {key: sum(values) / len(values) for key, values in groups.items()}
+    scaled = 0
+    for r in new:
+        area = areas_sqm.get(r.property_id)
+        key = (row_city[r.property_id], r.landlord)
+        if "Pararius" not in r.method and area and key in mean_area:
+            r.monthlyRent = chain.area_scaled_rent(r.monthlyRent, area, mean_area[key])
+            r.method = r.method.replace("; seed ", "; x area / mean area of the city's rentals; seed ", 1)[:255]
+            scaled += 1
         r.annualRent, r.priceToRentRatio = chain.rent_terms(r.monthlyRent, prices.get(r.property_id))
 
     pks = [pk for ds in areas.values() for pk, _ in ds]
@@ -176,5 +198,14 @@ def assign_tenure(city_id=None, seed=chain.TENURE_SEED):
         for start in range(0, len(pks), CHUNK):
             Rentals.objects.filter(generated=True, property_id__in=pks[start:start + CHUNK]).delete()
         Rentals.objects.bulk_create(new, batch_size=CHUNK)
+    # bulk_create sends no signals: re-derive the affordability of the neighborhoods whose rentals changed
+    from housing.signals import _refresh_neighborhood_affordability
+
+    hood_of = {pk: hood for pk, _, hood, _ in rows}
+    for hood in {hood_of[pk] for pk in pks if hood_of.get(pk)}:
+        try:
+            _refresh_neighborhood_affordability(hood)
+        except Exception:   # noqa: BLE001 - the rentals are stored; the affordability follows at its next save
+            logger.exception("Affordability refresh after the tenure assignment failed")
     return {"dwellings": considered + len(entered), "rented": len(new), "owner": owner,
-            "no_share": no_share, "no_rent": no_rent, "market_rent": priced, "seed": seed}
+            "no_share": no_share, "no_rent": no_rent, "market_rent": priced, "area_scaled": scaled, "seed": seed}

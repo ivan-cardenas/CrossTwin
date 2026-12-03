@@ -475,6 +475,8 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'median_disposable_income': aff.get('avg_median_disposable'),
         'median_house_price': aff.get('avg_median_house_price'),
         'cost_burden_pct': cost_burden_pct,
+        'renter_burden_pct': aff.get('avg_renter_burden_pct'),
+        'owner_burden_pct': aff.get('avg_owner_burden_pct'),
         'stress_low': stress.get('low', 0),
         'stress_moderate': stress.get('moderate', 0),
         'stress_high': stress.get('high', 0),
@@ -658,10 +660,12 @@ def tenure_assign(request):
         return JsonResponse({'error': 'The tenure assignment failed; see the server log.'}, status=500)
     message = (f"{result['rented']} of {result['dwellings']} dwellings rented, {result['owner']} owner-occupied"
                f" (seed {result['seed']}).")
+    if result['area_scaled']:
+        message += f" {result['area_scaled']} rents are the CBS mean scaled by dwelling area."
     if result['market_rent']:
         message += f" {result['market_rent']} private rentals use the Pararius asking rent per m²."
     if result['no_share']:
         message += f" {result['no_share']} have no rental share (import the PC6 postcode areas)."
     if result['no_rent']:
-        message += f" {result['no_rent']} rented dwellings have no CBS rent yet (import CBS_RentCorporation and CBS_RentPrivate)."
+        message += f" {result['no_rent']} rented dwellings have no CBS rent yet (import CBS_Housing_Costs)."
     return JsonResponse({**result, 'message': message})

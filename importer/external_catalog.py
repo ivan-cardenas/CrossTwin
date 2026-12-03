@@ -161,30 +161,6 @@ FIELD_MAPPINGS = {
         "__city_field__": "city",
         "ParticuliereHuishoudens_1": "onePersonHouseholds",
     },
-    # The mean rent of the tenants of a municipality (CBS 85950NED, all household types), one entry
-    # per landlord type; RentLevel.save() derives the rent = total - ancillary housing cost.
-    "CBS_RentCorporation": {
-        "__unique_fields__": ["city", "year"],
-        "__year_source__": "Perioden",
-        "__year_field__": "year",
-        "__city_source__": "RegioS",
-        "__city_field__": "city",
-        "TotaleWoonlasten_2": "corpTotalCost_EUR",
-        "BijkomendeWoonlasten_4": "corpAncillaryCost_EUR",
-        "AantalHuishoudens_1": "corpHouseholds",
-        "__value_scales__": {"AantalHuishoudens_1": 1000},   # x 1 000 -> households
-    },
-    "CBS_RentPrivate": {
-        "__unique_fields__": ["city", "year"],
-        "__year_source__": "Perioden",
-        "__year_field__": "year",
-        "__city_source__": "RegioS",
-        "__city_field__": "city",
-        "TotaleWoonlasten_2": "privateTotalCost_EUR",
-        "BijkomendeWoonlasten_4": "privateAncillaryCost_EUR",
-        "AantalHuishoudens_1": "privateHouseholds",
-        "__value_scales__": {"AantalHuishoudens_1": 1000},
-    },
     # The observed population on 1 January (CBS 03759NED) of the years before the forecast
     # starts (2023). It fills HouseholdSize.population only where no median forecast exists
     # (HouseholdSize.derive prefers the forecast), so PopulationProjection, its trend
@@ -716,36 +692,15 @@ EXTERNAL_DATA_CATALOG = [
     },
 
     {
-      "key": "CBS_RentCorporation",
+      "key": "CBS_Housing_Costs",
       "source": "CBS",
       "category": "Housing",
-      "name": "Rent, housing corporation tenants 2015- (85950NED)",
-      "description": "CBS mean monthly housing cost of tenants of a housing corporation per municipality (Woonlasten), 2015-2024. The rent is the total housing cost minus the ancillary cost (energy, water, levies): the rent of the whole stock, not asking rents of new lets. Import with CBS_RentPrivate: rented dwellings drawn from the CBS rental share (housing dashboard, Rental Market card) get the rent of their landlord type.",
+      "name": "Rent and housing cost burden by tenure 2015- (85950NED)",
+      "description": "CBS Woonlasten per municipality, 2015-2024, one import: the mean housing cost of tenants of a housing corporation and of other landlords (the rent of a rented dwelling is the total minus the ancillary cost: the whole stock, not asking rents of new lets), and the mean net housing cost and woonquote of all households, owners and tenants (the implied incomes the housing dashboard splits a neighborhood's median income with). Stored per municipality that is already imported.",
       "target_model": "housing.RentLevel",
       "table_id": "85950NED",
-      "format": "odata",
-      "requires_bbox": True,
-      "params": {
-          "filter": "EigenaarHuurder eq 'A047047' and HuishoudensEnWoningkenmerken eq 'T001139' and startswith(RegioS,'GM') and substringof('JJ00',Perioden)",
-          "select": ["RegioS", "Perioden", "AantalHuishoudens_1", "TotaleWoonlasten_2", "BijkomendeWoonlasten_4"],
-      },
-      "enabled": True,
-    },
-
-    {
-      "key": "CBS_RentPrivate",
-      "source": "CBS",
-      "category": "Housing",
-      "name": "Rent, private-landlord tenants 2015- (85950NED)",
-      "description": "CBS mean monthly housing cost of tenants of other landlords (private, institutional) per municipality (Woonlasten), 2015-2024. The rent is the total housing cost minus the ancillary cost (energy, water, levies): the rent of the whole stock, not asking rents of new lets. Pair of CBS_RentCorporation.",
-      "target_model": "housing.RentLevel",
-      "table_id": "85950NED",
-      "format": "odata",
-      "requires_bbox": True,
-      "params": {
-          "filter": "EigenaarHuurder eq 'A047048' and HuishoudensEnWoningkenmerken eq 'T001139' and startswith(RegioS,'GM') and substringof('JJ00',Perioden)",
-          "select": ["RegioS", "Perioden", "AantalHuishoudens_1", "TotaleWoonlasten_2", "BijkomendeWoonlasten_4"],
-      },
+      "format": "odata_woonlasten",
+      "requires_bbox": False,
       "enabled": True,
     },
 

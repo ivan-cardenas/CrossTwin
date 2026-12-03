@@ -1,4 +1,5 @@
 from django.db.models import Sum, Avg, F, FloatField, ExpressionWrapper, Count, Q
+from django.db.models.functions import Coalesce
 
 from ..models import (
     HousingSupplyDemand, HousingProject, CentralBankPolicy,
@@ -772,8 +773,10 @@ def calculate_affordability(adminBund, year):
         avg_expenditure=Avg('medianExpenditure'),
         avg_disposable=Avg('medianDisposableIncome'),
         avg_house_price=Avg('medianHousePrice'),
-        avg_rent=Avg('medianRent'),
+        avg_rent=Avg(Coalesce('rentUsed', 'medianRent')),
         avg_mortgage=Avg('medianMortgage'),
+        avg_renter_burden=Avg('renterBurden_pct'),
+        avg_owner_burden=Avg('ownerBurden_pct'),
         count=Count('id'),
     )
 
@@ -792,6 +795,8 @@ def calculate_affordability(adminBund, year):
         'avg_median_house_price': round(agg['avg_house_price'], 2) if agg['avg_house_price'] else None,
         'avg_median_rent': round(agg['avg_rent'], 2) if agg['avg_rent'] else None,
         'avg_median_mortgage': round(agg['avg_mortgage'], 2) if agg['avg_mortgage'] else None,
+        'avg_renter_burden_pct': round(agg['avg_renter_burden'], 1) if agg['avg_renter_burden'] else None,
+        'avg_owner_burden_pct': round(agg['avg_owner_burden'], 1) if agg['avg_owner_burden'] else None,
         'stress_distribution': stress_dist,
         'neighborhoods_reported': agg['count'] or 0,
     }

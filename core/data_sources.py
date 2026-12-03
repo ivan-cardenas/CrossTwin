@@ -44,7 +44,7 @@ OTHER_SOURCES = [
      "no value below 20 dwellings. Column keys differ per table year."),
     ("CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality)", "Statistics Netherlands (CBS)",
      "https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet",
-     "importer (CBS_RentCorporation, CBS_RentPrivate) -> housing.RentLevel; housing/calculations/tenure.py",
+     "importer/cbs_woonlasten.py (CBS_Housing_Costs) -> housing.RentLevel, housing.TenureIncome; housing/calculations/tenure.py",
      "Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). "
      "CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there."),
     ("Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398)", "Pararius",
