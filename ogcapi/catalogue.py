@@ -76,7 +76,7 @@ def _dataset_properties(title, description, keywords, app, key, license_info, pu
     return props
 
 
-def dataset_record(cid, key, resource, base_url, defaults, derived, modified=None, kind='features'):
+def dataset_record(cid, key, resource, base_url, defaults, derived, modified=None, kind='features', tiler_url=''):
     """Record of one feature collection (``kind='features'``) or raster layer (``'raster'``)."""
     title = resource['title']['en']
     description = resource['description']['en']
@@ -95,7 +95,14 @@ def dataset_record(cid, key, resource, base_url, defaults, derived, modified=Non
                  {'rel': 'describedby', 'type': 'application/json', 'title': 'Collection',
                   'href': f'{base_url}/collections/{cid}'}]
     else:
-        distribution, links = [], []   # coverage + tile links are added in Phase 5
+        # The COG tiles are served by TiTiler (tiler.py), whose tile matrix sets follow OGC API - Tiles.
+        distribution, links = [], []
+        if tiler_url:
+            tms = f'{tiler_url}/tileMatrixSets'
+            distribution = [{'dcat:accessURL': tms, 'dct:format': 'application/json',
+                             'dct:title': f'{title} (tile matrix sets of the raster tiles)'}]
+            links = [{'rel': 'http://www.opengis.net/def/rel/ogc/1.0/tiling-schemes', 'type': 'application/json',
+                      'title': 'Tile matrix sets', 'href': tms}]
     props['dcat:distribution'] = distribution
     return {
         'id': cid,
@@ -184,7 +191,7 @@ def process_record(meta, edges, base_url, defaults):
 
 
 def build_records(resources, keys, raster_models, base_url, defaults, catalog, endpoint, references,
-                  modified_of=lambda key: None, processes=()):
+                  modified_of=lambda key: None, processes=(), tiler_url=''):
     """
     All records, sorted by id (the file is reproducible).
 
@@ -212,7 +219,7 @@ def build_records(resources, keys, raster_models, base_url, defaults, catalog, e
         resource = {'title': {'en': title}, 'description': {'en': description},
                     'keywords': {'en': [model._meta.app_label, model._meta.object_name]}}
         records.append(dataset_record(cid, key, resource, base_url, defaults,
-                                      derived.get(key, []), modified_of(key), kind='raster'))
+                                      derived.get(key, []), modified_of(key), kind='raster', tiler_url=tiler_url))
     for key, reference, used_by in references:
         records.append(reference_record(key, reference, used_by, defaults))
     records.extend(process_record(meta, edges, base_url, defaults) for meta, edges in processes)

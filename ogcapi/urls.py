@@ -34,6 +34,14 @@ def _drop_unoffered_conformance():
         classes[:] = [c for c in classes if not any(p in c for p in NOT_OFFERED)]
 
 
+def tile_matrix_set(request, tilematrixset_id):
+    """GET /TileMatrixSets/{id}. pygeoapi 0.24's Django view of this route calls the list handler
+    (tilematrixsets) with the id (TypeError, 500); this one calls the single-set handler."""
+    from pygeoapi.api import tiles as tiles_api
+    from pygeoapi.django_.views import execute_from_django
+    return execute_from_django(tiles_api.tilematrixset, request, tilematrixset_id)
+
+
 @lru_cache(maxsize=1)
 def _inner_resolver():
     from pygeoapi.django_ import urls as pygeoapi_urls  # heavy import, once
@@ -41,7 +49,8 @@ def _inner_resolver():
     patterns = pygeoapi_urls.urlpatterns
     if settings.API_RULES.get_url_prefix():
         patterns = patterns[0].url_patterns  # the routes inside path('^v1/', ...)
-    return URLResolver(RegexPattern(r'^/'), patterns)
+    fixed = [re_path(r'^TileMatrixSets/(?P<tilematrixset_id>[^/]+)$', tile_matrix_set)]
+    return URLResolver(RegexPattern(r'^/'), fixed + list(patterns))
 
 
 # csrf_exempt: the read-only what-if processes are open POSTs for API clients.

@@ -201,6 +201,16 @@ def main():
         available = {row[0] for row in cur.fetchall()}
         cur.execute("SELECT extname FROM pg_extension")
         created = {row[0] for row in cur.fetchall()}
+        # OGC API - Tiles cuts vector tiles with ST_AsMVT (PostGIS built with protobuf-c).
+        mvt_ok = True
+        if "postgis" in created:
+            try:
+                cur.execute("SELECT length(ST_AsMVT(t)) FROM (SELECT ST_AsMVTGeom("
+                            "ST_MakeEnvelope(0, 0, 1, 1, 3857), ST_MakeEnvelope(0, 0, 1, 1, 3857)) AS g) t")
+            except Exception as exc:
+                mvt_ok = False
+                conn.rollback()
+                mvt_error = str(exc).strip().splitlines()[0]
     conn.close()
 
     _say("OK", f"PostgreSQL {major} reachable, database '{settings['dbname']}'.")
@@ -229,6 +239,10 @@ def main():
         creatable = [e for e in optional if e in available]
         if creatable:
             _create_extensions_help(creatable, settings["dbname"])
+
+    if not mvt_ok:
+        _say("WARN", f"ST_AsMVT does not work ({mvt_error}): the OGC API vector tiles "
+                     "(/ogc/v1/collections/<id>/tiles) will fail; use a PostGIS build with protobuf-c.")
 
     if ok:
         _say("OK", "PostGIS extensions present: " + ", ".join(e for e in REQUIRED_EXTENSIONS) + ".")

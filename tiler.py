@@ -11,7 +11,7 @@ for _var in ("PROJ_LIB", "PROJ_DATA"):
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 os.environ.setdefault("GDAL_CACHEMAX", "512")
 
-from titiler.core.factory import TilerFactory
+from titiler.core.factory import TilerFactory, TMSFactory
 from titiler.core.dependencies import DatasetParams
 from fastapi import FastAPI, Query
 from rio_tiler.io import Reader
@@ -47,3 +47,7 @@ async def cache_versioned_tiles(request, call_next):
 # Standard COG tiler for pre-exported files
 cog = TilerFactory()
 app.include_router(cog.router, prefix="/cog", tags=["COG"])
+
+# OGC API - Tiles: the tile matrix sets the COG tiles are cut in (/tileMatrixSets,
+# /tileMatrixSets/WebMercatorQuad, ...), linked from the catalogue's raster records.
+app.include_router(TMSFactory().router, tags=["Tile matrix sets"])

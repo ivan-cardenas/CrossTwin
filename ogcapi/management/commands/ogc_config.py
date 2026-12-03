@@ -22,6 +22,7 @@ from ogcapi import catalogue, naming
 from ogcapi.config import API_VERSION, DEFAULT_CONFIG, DEFAULT_OPENAPI, base_config
 
 CRS84 = 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+TILE_ZOOM = (0, 20)   # vector tiles are cut on the fly (ST_AsMVT) for these zoom levels
 
 
 def epsg_uri(code):
@@ -80,6 +81,17 @@ def feature_resource(key, model, extent):
         'storage_crs': epsg_uri(srid),
         'crs': crs_list,
     }
+    tiles = {
+        'type': 'tile',
+        'name': 'MVT-postgresql',
+        'data': db_block(),
+        'id_field': model._meta.pk.column,
+        'table': model._meta.db_table,
+        'geom_field': geom.column,
+        'storage_crs': epsg_uri(srid),
+        'options': {'zoom': {'min': TILE_ZOOM[0], 'max': TILE_ZOOM[1]}},
+        'format': {'name': 'pbf', 'mimetype': 'application/vnd.mapbox-vector-tile'},
+    }
     if key in naming.LARGE_COLLECTIONS:
         provider['count'] = False
     spatial = {'crs': CRS84}
@@ -93,7 +105,7 @@ def feature_resource(key, model, extent):
         'description': {'en': description},
         'keywords': {'en': [model._meta.app_label, model._meta.object_name]},
         'extents': {'spatial': spatial},
-        'providers': [provider],
+        'providers': [provider, tiles],
     }
 
 
@@ -214,7 +226,7 @@ class Command(BaseCommand):
             cfg['resources'], keys, RASTER_REGISTRY, f"{cfg['server']['url']}/v{API_VERSION.split('.')[0]}", defaults,
             EXTERNAL_DATA_CATALOG, endpoint, REFERENCES,
             modified_of=(lambda key: newest_row_date(models[key])) if with_dates else (lambda key: None),
-            processes=processes)
+            processes=processes, tiler_url=settings.TITILER_BASE_URL.rstrip('/'))
         path = out_dir / 'catalogue.tinydb'
         out_dir.mkdir(parents=True, exist_ok=True)
         if path.exists():
