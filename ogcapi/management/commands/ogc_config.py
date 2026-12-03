@@ -73,7 +73,7 @@ def feature_resource(key, model, extent):
     description = first_paragraph(model) or title
     provider = {
         'type': 'feature',
-        'name': 'PostgreSQL',
+        'name': 'ogcapi.provider.CrossTwinProvider',   # PostgreSQL, PostGIS-built + cached pages
         'data': db_block(),
         'id_field': model._meta.pk.column,
         'table': model._meta.db_table,

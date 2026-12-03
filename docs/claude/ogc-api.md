@@ -19,6 +19,10 @@ Nothing is hand-written. `uv run python manage.py ogc_config` reads the model re
 
 Proxies whose manager filters rows (`housing.ResidentialProperty`, `housing.WOZValueLatest`, `builtup.UrbanisationCell*`) are not published: pygeoapi would read the parent table and leak the excluded rows.
 
+## Feature provider (`ogcapi/provider.py`)
+
+Collections use `CrossTwinProvider`, a subclass of pygeoapi's `PostgreSQLProvider`. A plain `/items` page (no `sortby`, `properties`, `skipGeometry`, `q`, `filter`, `datetime`, `resulttype=hits`; output CRS CRS84, EPSG:3857 or the storage CRS) is built by one PostGIS statement (`json_build_object` + `ST_AsGeoJSON`, `ST_Transform` to the output CRS) on pygeoapi's own connection and cached in the `geojson` cache, keyed by `core.cache.layer_version(model)`, so `bump_layer_version()` invalidates it together with the map's GeoJSON. Everything else, and tables over 50 columns, falls back to the stock provider. Same features as the stock provider (tested by comparison); measured on `builtup.Building`, 1 000 features: stock ~0.35 s, uncached ~0.13 s, cached ~0.07 s. The map keeps its own `/api/layers/.../geojson/` (FK display names, zoom simplification, no paging).
+
 ## Processes
 
 `ogcapi/processes/` (`PROCESSORS`, `WRITE_PROCESS_IDS`). Each process calls the **same function as the map tool or dashboard** (`compute_*`, `*_payload`, `create_run`, `recalculate_run`), so results cannot drift (parity tests). Every result carries `provenance`: process id and version, inputs, git commit and whether the tree was dirty.

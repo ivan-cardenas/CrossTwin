@@ -186,3 +186,88 @@ class NoTransactionsTests(OgcApiTestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn('not editable', r.content.decode())
         self.assertEqual(self.client.delete('/ogc/v1/collections/administrative-province/items/1').status_code, 400)
+
+
+class CachedItemsProviderTests(OgcApiTestCase):
+    """ogcapi.provider.CrossTwinProvider: same features as the stock provider, cached per layer version."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        srid = settings.COORDINATE_SYSTEM
+        cls.provinces = []
+        for i in range(3):
+            x = 100000 + i * 5000
+            poly = Polygon(((x, 450000), (x + 1000, 450000), (x + 1000, 451000),
+                            (x, 451000), (x, 450000)), srid=srid)
+            cls.provinces.append(Province.objects.create(
+                ProvinceName=f'OGC Cache Test {i}', geom=MultiPolygon(poly, srid=srid)))
+
+    @classmethod
+    def tearDownClass(cls):
+        Province.objects.filter(pk__in=[p.pk for p in cls.provinces]).delete()
+        super().tearDownClass()
+
+    def setUp(self):
+        from core.cache import get_cache
+        get_cache('geojson').clear()
+
+    def _stock(self, path):
+        """The same request answered by pygeoapi's stock PostgreSQL provider."""
+        from unittest import mock
+        from pygeoapi.provider.sql import PostgreSQLProvider
+        from ogcapi.provider import CrossTwinProvider
+        with mock.patch.object(CrossTwinProvider, 'query', PostgreSQLProvider.query):
+            return self.get_json(path)[1]
+
+    def _same_features(self, path):
+        fast = self.get_json(path)[1]
+        stock = self._stock(path)
+        self.assertEqual(fast['numberReturned'], stock['numberReturned'])
+        self.assertEqual(fast.get('numberMatched'), stock.get('numberMatched'))
+        for a, b in zip(fast['features'], stock['features']):
+            self.assertEqual(a['id'], b['id'])
+            self.assertEqual(a['properties'], b['properties'])
+            ca = a['geometry']['coordinates'][0][0][0]
+            cb = b['geometry']['coordinates'][0][0][0]
+            self.assertEqual([round(c, 5) for c in ca], [round(c, 5) for c in cb])
+        return fast
+
+    def test_same_features_as_stock_provider(self):
+        base = '/collections/administrative-province/items'
+        body = self._same_features(base + '?limit=1000')
+        self.assertGreaterEqual(body['numberReturned'], 3)
+        self._same_features(base + '?limit=2&offset=1')
+        self._same_features(f'{base}?crs={CRS28992}&limit=1000')
+        self._same_features(base + '?bbox=99000,449000,106000,452000&bbox-crs=' + CRS28992)
+
+    def test_second_request_is_served_from_the_cache(self):
+        from unittest import mock
+        from ogcapi.provider import CrossTwinProvider
+        path = '/ogc/v1/collections/administrative-province/items?limit=1000'
+        self.assertEqual(self.client.get(path).status_code, 200)
+        with mock.patch.object(CrossTwinProvider, '_sql', side_effect=AssertionError('cache miss')):
+            self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_bumping_the_layer_version_invalidates(self):
+        from core.cache import bump_layer_version
+        path = '/collections/administrative-province/items?limit=1000'
+        before = self.get_json(path)[1]['numberReturned']
+        Province.objects.filter(pk=self.provinces[0].pk).update(ProvinceName='renamed')
+        stale = self.get_json(path)[1]
+        self.assertEqual(stale['numberReturned'], before)
+        names = {f['properties']['ProvinceName'] for f in stale['features']}
+        self.assertNotIn('renamed', names)          # update() bypasses signals: still cached
+        bump_layer_version(Province)
+        names = {f['properties']['ProvinceName'] for f in self.get_json(path)[1]['features']}
+        self.assertIn('renamed', names)
+
+    def test_other_queries_use_the_stock_provider(self):
+        from unittest import mock
+        from ogcapi.provider import CrossTwinProvider
+        with mock.patch.object(CrossTwinProvider, '_fast_page', side_effect=AssertionError('fast path')):
+            for q in ('?sortby=-id', '?properties=ProvinceName', '?skipGeometry=true',
+                      '?resulttype=hits',
+                      '?crs=http://www.opengis.net/def/crs/EPSG/0/4326'):
+                r = self.client.get('/ogc/v1/collections/administrative-province/items' + q)
+                self.assertEqual(r.status_code, 200, q)
