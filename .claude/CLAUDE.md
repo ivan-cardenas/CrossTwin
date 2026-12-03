@@ -21,6 +21,7 @@ The project focuses on **Dutch geospatial data** — the default CRS is EPSG:289
 | Map page, JS tools/cards, rasters/COGs, TiTiler | [docs/claude/map-frontend.md](../docs/claude/map-frontend.md) |
 | Map editing, backup/restore | [docs/claude/map-editing.md](../docs/claude/map-editing.md) |
 | URLs / endpoints | [docs/claude/api-routes.md](../docs/claude/api-routes.md) |
+| OGC API (`ogcapi/`, `/ogc/v1`: Features, Records, Processes, Tiles), `ogc_config`, staff-only jobs | [docs/claude/ogc-api.md](../docs/claude/ogc-api.md) |
 | `pyproject.toml`, GDAL wheels, solweig extra | [docs/claude/dependencies.md](../docs/claude/dependencies.md) |
 | Other management commands and `tools/` scripts | [docs/claude/tools.md](../docs/claude/tools.md) |
 | Open TODOs | [docs/claude/todos.md](../docs/claude/todos.md) |

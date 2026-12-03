@@ -6,6 +6,7 @@
 |---|---|
 | `/` | Main map view |
 | `/welcome/` | Landing page (static, no queries) |
+| `/ogc/v1/...` | OGC API (pygeoapi): Features, Records catalogue, Processes + jobs (writes staff only), vector Tiles. See [ogc-api.md](ogc-api.md) |
 | `/api/layers/` | Layer catalog JSON |
 | `/api/layers/<app>/<model>/geojson/` | GeoJSON for vector model (`?bbox=` WGS84, `?zoom=`; cached) |
 | `/api/layers/<app>/<model>/bounds/` | Bounding box extent in WGS84 |

@@ -1,6 +1,6 @@
 # 🌍 CrossTwin
 
-[![Version](https://img.shields.io/badge/version-0.7.15-blue)](CITATION.cff)
+[![Version](https://img.shields.io/badge/version-0.8.0-blue)](CITATION.cff)
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey)](LICENSE)
 [![Cite this software](https://img.shields.io/badge/cite-CITATION.cff-orange)](CITATION.cff)
 [![ORCID](https://img.shields.io/badge/ORCID-0009--0005--0245--633X-A6CE39?logo=orcid&logoColor=white)](https://orcid.org/0009-0005-0245-633X)

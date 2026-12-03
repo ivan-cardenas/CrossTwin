@@ -13,8 +13,8 @@ authors:
   - family-names: "Pfeffer"
     given-names: "Karin"
     affiliation: "University of Twente"
-version: "0.7.15"
-date-released: "2026-10-19"
+version: "0.8.0"
+date-released: "2026-12-03"
 license: "CC-BY-NC-SA-4.0"
 repository-code: "https://github.com/ivan-cardenas/CrossTwin"
 keywords:
