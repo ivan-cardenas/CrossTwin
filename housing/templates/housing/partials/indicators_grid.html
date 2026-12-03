@@ -388,7 +388,7 @@
   </div>
 
   <!-- Rental Market -->
-  <div class="card c2">
+  <div class="card c2" id="rental-card">
     <div class="gauge-header">
       <div class="card-icon">🔑</div>
       <div class="card-label">Rental Market</div>
@@ -401,6 +401,40 @@
     <div style="margin-top:auto; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
       Price-to-rent ratio: {{ indicators.avg_price_to_rent_ratio|default:"–" }} · {{ indicators.total_rentals }} rentals
     </div>
+    {% if indicators.rent_per_sqm %}
+    <div style="font-size:0.8rem; font-family:var(--font-mono);">
+      € {{ indicators.rent_per_sqm }}/m² asking rent in {{ indicators.rent_city }}{% if indicators.rent_projected %} (extrapolated){% endif %}
+      · index {{ indicators.rent_index|default:"–" }}
+      {% if indicators.rent_yoy_change != None %}<span style="color:{% if indicators.rent_yoy_change >= 0 %}#22c55e{% else %}#ef4444{% endif %};">{% if indicators.rent_yoy_change >= 0 %}▲{% else %}▼{% endif %} {{ indicators.rent_yoy_change }}% YoY</span>{% endif %}
+      <div style="font-size:9px; opacity:0.5;">Pararius, {{ indicators.rent_quote }} · index {{ indicators.rent_base_year }} = 100 · follows the year slider of the House Price Index</div>
+    </div>
+    {% with chart=indicators.rent_chart %}
+    {% if chart %}
+    <figure class="price-chart">
+      <figcaption class="price-chart-caption">Asking rent · {{ indicators.rent_chart_unit }}</figcaption>
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Asking rent index, {{ indicators.rent_chart_unit }}">
+        {% for t in chart.y_ticks %}
+        <line class="pc-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+        <text class="pc-tick" x="{{ chart.left|add:'-6' }}" y="{{ t.y|add:'3' }}" text-anchor="end">{{ t.label }}</text>
+        {% endfor %}
+        {% for t in chart.x_ticks %}
+        <text class="pc-tick" x="{{ t.x }}" y="{{ chart.height|add:'-6' }}" text-anchor="middle">{{ t.label }}</text>
+        {% endfor %}
+        {% for s in chart.series %}
+        {% if s.path %}<path class="pc-line pc-{{ s.key }}" d="{{ s.path }}"/>{% endif %}
+        {% for d in s.dots %}<circle class="pc-dot pc-{{ s.key }}" cx="{{ d.cx }}" cy="{{ d.cy }}" r="2.5"><title>{{ s.label }} {{ d.x }}: {{ d.y }}</title></circle>{% endfor %}
+        {% endfor %}
+      </svg>
+    </figure>
+    {% endif %}
+    {% endwith %}
+    {% endif %}
+    {% if can_fit_price_model %}
+    <div id="rental-card-tools" style="margin-top:6px;">
+      <button type="button" class="pm-btn" data-price-model-url="{% url 'housing:tenure_assign' %}" title="Draw the rented dwellings from the CBS rental share of each postcode area (the rest are owner-occupied) and give them the CBS mean rent of their municipality">Assign rented dwellings</button>
+      <span class="pm-status" style="font-size:9px;"></span>
+    </div>
+    {% endif %}
   </div>
 
   <!-- Affordability Stress Distribution -->

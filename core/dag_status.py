@@ -124,7 +124,7 @@ EDGE_STATUS = {
     ("New_Green_Area", "LandCover"): (I, "physicalEnv/calculations/landcover.py::green_area / release_green_area",
         "A green space drawn in the editor becomes Green urban areas."),
     ("Property", "Affordability_Stress"): (G, "", "HousingAffordability.save() uses only its own stored fields."),
-    ("Property", "Rent"): (G, "", "calculate_rent_indicators() only averages stored Rentals."),
+    ("Property", "Rent"): (G, "", "No receiver: housing/calculations/tenure.py::assign_tenure() draws the rented dwellings (CBS rental share) on a staff request; calculate_rent_indicators() only averages stored Rentals."),
     ("Property", "House_Price_Index"): (L, "", "Feedback one planning step later (docs/DAG_REVISIONS.md); never a receiver. The index is the CBS national series."),
     ("House_Price_Index", "Property"): (P, "housing/calculations/chain.py::hpi_price_factor (views._build_indicators)",
         "Dashboard only: the modelled price per m2 of the scenario year = stored price x index(year) / index(WOZ year of the fit); the stored Property.modelledPrice_EUR_per_sqm stays at the fit's WOZ year."),

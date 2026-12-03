@@ -615,3 +615,142 @@ def modelled_price_per_sqm(prediction, access, controls, city, form=None):
     if value is None:
         return None
     return math.exp(value) * prediction.get("smearing", 1.0)
+
+
+# -- tenure and rent ----------------------------------------------------------------------------------------
+# Which dwellings are rented is drawn at random from the CBS rental share of the area (a PC6 postcode area, or
+# the neighborhood where the area has none); the others are owner-occupied. The draw is seeded, so a rerun
+# with the same stock and seed gives the same dwellings. The rent of a rented dwelling is the mean rent the
+# CBS publishes for the tenants of its municipality (85950NED).
+
+TENURE_METHOD = "random draw of the CBS rental share per PC6 area (neighborhood share where none), seeded (v1)"
+RENT_METHOD = "CBS 85950NED: mean housing cost minus ancillary cost of the tenants of the landlord type, per municipality (v2)"
+CORPORATION, PRIVATE = "corporation", "private"   # landlord types of Rentals.landlord
+TENURE_SEED = 1   # default seed of the draw; stored with every generated row
+
+
+def rent_from_housing_cost(total_cost, ancillary_cost):
+    """
+    Mean monthly rent of the tenants of a municipality, EUR: CBS "totale woonlasten" (gross rent plus the
+    ancillary costs: energy, water, municipal levies) minus "bijkomende woonlasten". None when either is
+    missing or the difference is not positive.
+    """
+    if total_cost is None or ancillary_cost is None:
+        return None
+    rent = total_cost - ancillary_cost
+    return rent if rent > 0 else None
+
+
+def mean_rent(corp_rent, corp_households, private_rent, private_households):
+    """
+    Mean rent of all tenants: the household-weighted mean of the two landlord types, the plain mean when
+    a household count is missing, the one rent there is when the other is missing.
+    """
+    parts = [(r, h) for r, h in ((corp_rent, corp_households), (private_rent, private_households)) if r is not None]
+    if not parts:
+        return None
+    weight = sum(h or 0 for _, h in parts)
+    if any(h is None for _, h in parts) or not weight:
+        return sum(r for r, _ in parts) / len(parts)
+    return sum(r * h for r, h in parts) / weight
+
+
+def corporation_share_pct(corp_households, private_households):
+    """Share of the tenant households that rent from a housing corporation, % (None without both counts)."""
+    if corp_households is None or private_households is None or not corp_households + private_households:
+        return None
+    return 100.0 * corp_households / (corp_households + private_households)
+
+
+def market_rent(rent_per_sqm, area_sqm):
+    """Monthly rent of a dwelling from the asking rent per m2 of its city, EUR; None without a positive rent and area."""
+    if not rent_per_sqm or not area_sqm or rent_per_sqm <= 0 or area_sqm <= 0:
+        return None
+    return rent_per_sqm * area_sqm
+
+
+RENT_BASE_YEAR = 2021       # first year of the Pararius series: the base year (= 100) of the rent index
+RENT_CURVE_METHOD = ("city asking rent per m2 (annual mean of the quarters) rebased to 2021 = 100, carried on with the "
+                     "national Pararius series, whose growth fades from the last-years trend to the series average, to 2100 (v1)")
+RENT_PRICE_METHOD = "city asking rent per m2 x the dwelling's modelled price over the city's mean modelled price, x area (v1)"
+
+
+def annual_rent_series(quarterly):
+    """
+    [(year, EUR/m2)] from [(year, quarter, EUR/m2)]: the mean of the quarters of each year. A year that is not
+    complete (the latest one) is the mean of the quarters published so far, so it carries the season of those.
+    """
+    by_year = {}
+    for year, _, value in quarterly:
+        if value is not None:
+            by_year.setdefault(year, []).append(value)
+    return [(year, sum(values) / len(values)) for year, values in sorted(by_year.items())]
+
+
+def rent_curve(city_series, national_series, long_run_pct=None, base_year=RENT_BASE_YEAR):
+    """
+    The rent index curve of a city, base year = 100: its own annual asking rent per m2 (annual_rent_series) rebased,
+    carried beyond its last year with the year-on-year change of the national curve (the national series rebased,
+    its growth fading from the recent trend to `long_run_pct`, default the average of the series), to
+    HPI_END_YEAR. Same construction as the house price index (hpi_curve / hpi_local_curve); a trend continuation,
+    not a forecast. Without a city series the national curve is returned; None without a base-year value.
+    """
+    national = hpi_curve(national_series, base_year=base_year, long_run_pct=long_run_pct) if national_series else None
+    curve = None
+    if city_series:
+        curve = hpi_local_curve(city_series, national, base_year) if national else hpi_curve(city_series, base_year=base_year, long_run_pct=long_run_pct)
+    curve = curve or national
+    return {**curve, "method": RENT_CURVE_METHOD} if curve else None
+
+
+def rent_year_factor(curve, year, last_observed_year):
+    """
+    Factor on the stored rents (the newest quarter) for the scenario `year`: the rent index of `year` over that of
+    the last observed year. 1.0 without a curve or a value for either year.
+
+        rent_year = rent_stored x I_year / I_last_observed_year
+    """
+    return hpi_price_factor(curve, year, last_observed_year)
+
+
+def relative_rent_factor(modelled_price, city_mean_price):
+    """
+    Rent of a dwelling relative to the city's asking rent per m2: its modelled price per m2 (the active WOZ fit:
+    accessibility, construction year, energy label, area shares, status) over the mean modelled price of the
+    city's dwellings, so the city's mean factor is 1. 1.0 where either price is missing. The rent is assumed to
+    move with the value like this (an assumption: the Pararius data has no variation inside a city to fit).
+    """
+    if not modelled_price or not city_mean_price or modelled_price <= 0 or city_mean_price <= 0:
+        return 1.0
+    return modelled_price / city_mean_price
+
+
+def rent_terms(monthly_rent, price):
+    """(annual rent, price-to-rent ratio) of a rental; the ratio is 0 without a price or rent."""
+    annual = monthly_rent * 12
+    return annual, (price / annual if price and annual else 0)
+
+
+def rented_count(n_dwellings, rental_pct, rng):
+    """
+    Number of the n dwellings of an area that are rented: n x share, the fraction rounded up with a
+    probability equal to it (so the rounding does not bias the total over many areas). `rng` is a
+    random.Random.
+    """
+    if not n_dwellings or rental_pct is None:
+        return 0
+    expected = n_dwellings * min(max(rental_pct, 0.0), 100.0) / 100.0
+    whole = int(expected)
+    return min(n_dwellings, whole + (1 if rng.random() < expected - whole else 0))
+
+
+def draw_rented(pks, rental_pct, seed, key):
+    """
+    The rented dwellings among `pks` (sorted list): a seeded random sample of the size rented_count().
+    `key` names the area (its PC6 code or neighborhood id), so each area has its own reproducible draw.
+    """
+    import random
+
+    ordered = sorted(pks)
+    rng = random.Random(f"{seed}:{key}")
+    return sorted(rng.sample(ordered, rented_count(len(ordered), rental_pct, rng)))

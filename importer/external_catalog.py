@@ -161,6 +161,30 @@ FIELD_MAPPINGS = {
         "__city_field__": "city",
         "ParticuliereHuishoudens_1": "onePersonHouseholds",
     },
+    # The mean rent of the tenants of a municipality (CBS 85950NED, all household types), one entry
+    # per landlord type; RentLevel.save() derives the rent = total - ancillary housing cost.
+    "CBS_RentCorporation": {
+        "__unique_fields__": ["city", "year"],
+        "__year_source__": "Perioden",
+        "__year_field__": "year",
+        "__city_source__": "RegioS",
+        "__city_field__": "city",
+        "TotaleWoonlasten_2": "corpTotalCost_EUR",
+        "BijkomendeWoonlasten_4": "corpAncillaryCost_EUR",
+        "AantalHuishoudens_1": "corpHouseholds",
+        "__value_scales__": {"AantalHuishoudens_1": 1000},   # x 1 000 -> households
+    },
+    "CBS_RentPrivate": {
+        "__unique_fields__": ["city", "year"],
+        "__year_source__": "Perioden",
+        "__year_field__": "year",
+        "__city_source__": "RegioS",
+        "__city_field__": "city",
+        "TotaleWoonlasten_2": "privateTotalCost_EUR",
+        "BijkomendeWoonlasten_4": "privateAncillaryCost_EUR",
+        "AantalHuishoudens_1": "privateHouseholds",
+        "__value_scales__": {"AantalHuishoudens_1": 1000},
+    },
     # The observed population on 1 January (CBS 03759NED) of the years before the forecast
     # starts (2023). It fills HouseholdSize.population only where no median forecast exists
     # (HouseholdSize.derive prefers the forecast), so PopulationProjection, its trend
@@ -687,6 +711,40 @@ EXTERNAL_DATA_CATALOG = [
       "params": {
           "filter": "LeeftijdReferentiepersoon eq '10000' and Huishoudenssamenstelling eq 'T001139' and GrootteVanHetHuishouden eq '1011400' and startswith(RegioS,'GM') and substringof('JJ00',Perioden)",
           "select": ["RegioS", "Perioden", "ParticuliereHuishoudens_1"],
+      },
+      "enabled": True,
+    },
+
+    {
+      "key": "CBS_RentCorporation",
+      "source": "CBS",
+      "category": "Housing",
+      "name": "Rent, housing corporation tenants 2015- (85950NED)",
+      "description": "CBS mean monthly housing cost of tenants of a housing corporation per municipality (Woonlasten), 2015-2024. The rent is the total housing cost minus the ancillary cost (energy, water, levies): the rent of the whole stock, not asking rents of new lets. Import with CBS_RentPrivate: rented dwellings drawn from the CBS rental share (housing dashboard, Rental Market card) get the rent of their landlord type.",
+      "target_model": "housing.RentLevel",
+      "table_id": "85950NED",
+      "format": "odata",
+      "requires_bbox": True,
+      "params": {
+          "filter": "EigenaarHuurder eq 'A047047' and HuishoudensEnWoningkenmerken eq 'T001139' and startswith(RegioS,'GM') and substringof('JJ00',Perioden)",
+          "select": ["RegioS", "Perioden", "AantalHuishoudens_1", "TotaleWoonlasten_2", "BijkomendeWoonlasten_4"],
+      },
+      "enabled": True,
+    },
+
+    {
+      "key": "CBS_RentPrivate",
+      "source": "CBS",
+      "category": "Housing",
+      "name": "Rent, private-landlord tenants 2015- (85950NED)",
+      "description": "CBS mean monthly housing cost of tenants of other landlords (private, institutional) per municipality (Woonlasten), 2015-2024. The rent is the total housing cost minus the ancillary cost (energy, water, levies): the rent of the whole stock, not asking rents of new lets. Pair of CBS_RentCorporation.",
+      "target_model": "housing.RentLevel",
+      "table_id": "85950NED",
+      "format": "odata",
+      "requires_bbox": True,
+      "params": {
+          "filter": "EigenaarHuurder eq 'A047048' and HuishoudensEnWoningkenmerken eq 'T001139' and startswith(RegioS,'GM') and substringof('JJ00',Perioden)",
+          "select": ["RegioS", "Perioden", "AantalHuishoudens_1", "TotaleWoonlasten_2", "BijkomendeWoonlasten_4"],
       },
       "enabled": True,
     },
@@ -1778,6 +1836,22 @@ EXTERNAL_DATA_CATALOG.extend([
         "enabled": True,
     },
     {
+        "key": "PARARIUS_RENT",
+        "source": "pararius",
+        "category": "Housing",
+        "name": "Asking rent per m2, large cities (Pararius)",
+        "description": (
+            "Pararius asking rent per m2 per month for the large Dutch cities, quarterly from Q1 2021, read from "
+            "the Flourish chart behind Pararius's rent report. Import the cities first so the names can be matched; "
+            "import again each quarter. A private rental of a listed city pays this rent times its area "
+            "(housing dashboard, Rental Market card)."),
+        "target_model": "housing.MarketRent",
+        "url": "https://flo.uri.sh/visualisation/30423398/embed",
+        "format": "flourish",
+        "requires_bbox": False,
+        "enabled": True,
+    },
+    {
         "key": "DNB_MORTGAGE_RATE",
         "source": "dnb",
         "category": "Housing",
@@ -1817,6 +1891,15 @@ SOURCE_INFO = {
       "auth_required": False 
     },
     
+    "pararius": {
+        "name": "Pararius",
+        "full_name": "Pararius rent report (Flourish chart)",
+        "description": "Quarterly asking rents per m2 of the large Dutch cities, read from the public chart of Pararius's rent report. The figures are Pararius's.",
+        "icon": "globe",
+        "color": "cyan",
+        "auth_required": False,
+    },
+
     "dnb": {
         "name": "DNB",
         "full_name": "De Nederlandsche Bank, MFI interest rate statistics",

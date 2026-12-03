@@ -254,27 +254,121 @@ class Mortgage(models.Model):
         verbose_name_plural = "Mortgages"
             
 class Rentals(models.Model):
+    """
+    A rented dwelling: a property with a Rentals row is rented, one without is owner-occupied.
+    Rows entered by hand stay as they are; `generated` rows come from housing/calculations/tenure.py
+    (a seeded random draw of the CBS rental share, rent = the CBS mean of the municipality's tenants) and
+    are replaced when it runs again. `method` names the share, rent year and seed.
+
+    DAG edge: Property -> Rent
+    """
     id = models.AutoField(primary_key=True)
     property = models.ForeignKey("builtup.Property", verbose_name="Property", on_delete=models.DO_NOTHING)
     monthlyRent = models.FloatField(help_text="Monthly rent in EUR")
     annualRent = models.FloatField(help_text="Annual rent in EUR")
     priceToRentRatio = models.FloatField(help_text="Price-to-rent ratio")
+    landlord = models.CharField(max_length=20, blank=True, default="", help_text="Landlord type: corporation or private (tenure draw)")
+    generated = models.BooleanField(default=False, help_text="Assigned by the tenure draw (tenure.py), not entered")
+    method = models.CharField(max_length=255, blank=True, default="", help_text="Source of the rented status and of the rent, with the seed")
     last_updated = models.DateTimeField(default=timezone.now)
-    
+
     def __str__(self):
         return f"Rental for {self.property}"
-    
+
     def save(self, *args, **kwargs):
-        self.annualRent = self.monthlyRent * 12
         # Property has no `price`; use the sale price, else the listing price.
         price = self.property.salePrice_EUR or self.property.listingPrice_EUR
-        self.priceToRentRatio = price / self.annualRent if price and self.annualRent else 0
+        self.annualRent, self.priceToRentRatio = chain.rent_terms(self.monthlyRent, price)
         super().save(*args, **kwargs)
-    
+
     class Meta:
         verbose_name = "Rental"
         verbose_name_plural = "Rentals"
-              
+
+
+class RentLevel(models.Model):
+    """
+    Mean monthly rent of the tenants of a municipality and year, per landlord type (CBS StatLine 85950NED
+    "Woonlasten", tenants of a housing corporation and tenants of other landlords, all household types;
+    catalog CBS_RentCorporation / CBS_RentPrivate). CBS publishes no rent level below the municipality:
+    the municipality's mean is the rent of every dwelling of that landlord type the tenure draw rents out
+    there. The rent is the "totale woonlasten" minus the "bijkomende woonlasten" (energy, water, levies),
+    derived in save(). These are the rents of the whole stock (regulated corporation rents pull them
+    down), not asking rents of new lets.
+    """
+    id = models.AutoField(primary_key=True)
+    city = models.ForeignKey("administrative.City", verbose_name="City", on_delete=models.DO_NOTHING)
+    year = models.IntegerField(help_text="Year of the CBS figures")
+    corpTotalCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean total housing cost of tenants of a housing corporation, EUR/month (CBS TotaleWoonlasten)")
+    corpAncillaryCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean ancillary housing cost of those tenants, EUR/month (CBS BijkomendeWoonlasten)")
+    corpHouseholds = models.IntegerField(null=True, blank=True, help_text="Tenant households of housing corporations (CBS AantalHuishoudens, x 1 000 in the table)")
+    privateTotalCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean total housing cost of tenants of other landlords, EUR/month (CBS TotaleWoonlasten)")
+    privateAncillaryCost_EUR = models.FloatField(null=True, blank=True, help_text="Mean ancillary housing cost of those tenants, EUR/month (CBS BijkomendeWoonlasten)")
+    privateHouseholds = models.IntegerField(null=True, blank=True, help_text="Tenant households of other landlords (CBS AantalHuishoudens, x 1 000 in the table)")
+    corpRent = models.FloatField(null=True, blank=True, editable=False, help_text="Mean monthly rent, corporation tenants, EUR = total - ancillary housing cost; derived")
+    privateRent = models.FloatField(null=True, blank=True, editable=False, help_text="Mean monthly rent, tenants of other landlords, EUR; derived")
+    monthlyRent = models.FloatField(null=True, blank=True, editable=False, help_text="Mean monthly rent of all tenants, EUR (household-weighted mean of the two); derived")
+    source = models.CharField(max_length=100, default="CBS 85950NED", help_text="Data provider")
+    last_updated = models.DateTimeField(default=timezone.now)
+
+    DERIVED = ("corpRent", "privateRent", "monthlyRent", "last_updated")
+
+    def save(self, *args, **kwargs):
+        self.corpRent = chain.rent_from_housing_cost(self.corpTotalCost_EUR, self.corpAncillaryCost_EUR)
+        self.privateRent = chain.rent_from_housing_cost(self.privateTotalCost_EUR, self.privateAncillaryCost_EUR)
+        self.monthlyRent = chain.mean_rent(self.corpRent, self.corpHouseholds, self.privateRent, self.privateHouseholds)
+        self.last_updated = timezone.now()
+        # update_or_create() (the CBS importer) saves with update_fields = the imported columns only
+        if kwargs.get("update_fields"):
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | set(self.DERIVED)
+        super().save(*args, **kwargs)
+
+    @property
+    def corpShare_pct(self):
+        """Share of the tenant households that rent from a housing corporation, %."""
+        return chain.corporation_share_pct(self.corpHouseholds, self.privateHouseholds)
+
+    def rent_of(self, landlord):
+        """Rent of a landlord type ('corporation' / 'private'), else the all-tenant mean."""
+        rent = {chain.CORPORATION: self.corpRent, chain.PRIVATE: self.privateRent}.get(landlord)
+        return rent or self.monthlyRent
+
+    def __str__(self):
+        return f"Rent {self.year} for {self.city_id}: {self.monthlyRent}"
+
+    class Meta:
+        verbose_name = "Rent level"
+        verbose_name_plural = "Rent levels"
+        unique_together = ("city", "year")
+
+
+class MarketRent(models.Model):
+    """
+    Asking rent per m2 per month of a city and quarter, as Pararius publishes it for the large Dutch cities
+    (the Flourish chart of the catalog entry PARARIUS_RENT; quarterly, from Q1 2021). `region` is the name as
+    published ("National" for the national figure, which has no city); `city` is the municipality it is matched
+    to by name (Den Bosch, The Hague, Hoofddorp, Voorburg and Zaandam are matched to their municipality), null
+    when it matches none of the imported cities. A private rental in the city pays this rent times its area
+    (housing/calculations/tenure.py), the way the WOZ value per m2 prices a dwelling from its area.
+    """
+    id = models.AutoField(primary_key=True)
+    region = models.CharField(max_length=100, help_text="Name of the city as published")
+    city = models.ForeignKey("administrative.City", null=True, blank=True, verbose_name="City", on_delete=models.DO_NOTHING, help_text="Municipality the name is matched to")
+    year = models.IntegerField(help_text="Year of the quarter")
+    quarter = models.IntegerField(help_text="Quarter of the year (1-4)")
+    rent_EUR_per_sqm = models.FloatField(help_text="Asking rent, EUR per m2 per month")
+    source = models.CharField(max_length=100, default="Pararius", help_text="Data provider")
+    last_updated = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"{self.region} Q{self.quarter} {self.year}: {self.rent_EUR_per_sqm} EUR/m2"
+
+    class Meta:
+        verbose_name = "Market rent"
+        verbose_name_plural = "Market rents"
+        unique_together = ("region", "year", "quarter")
+
+
 class HousePriceIndex(models.Model):
     """
     National price index of existing own homes of a year (CBS StatLine 85773ENG, "Existing own homes; purchase

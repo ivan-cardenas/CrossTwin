@@ -350,7 +350,7 @@ HELP = {
     "housing.rental": {
         "title": "Rental Market",
         "what": "Average rent in the area and whether renting or buying is the cheaper option.",
-        "how": "Average monthly rent across recorded rental listings; each listing's price-to-rent ratio uses its property's sale (else listing) price.",
+        "how": "Average monthly rent of the rented dwellings Staff can draw them: each PC6 postcode area (else neighborhood) rents out as many randomly chosen dwellings as its CBS rental share says, the rest are owner-occupied, and each rented dwelling is made a corporation or private rental (at the municipality's share of tenant households) and gets the CBS mean rent of that landlord type in its municipality (total minus ancillary housing cost, 85950NED; the rent of the whole stock). A private rental in a city with a Pararius asking rent per m² pays that rent times its own area and times its modelled price relative to the city (the WOZ price model's accessibility and characteristics, assumed to move rents alike) instead. The line under the card shows the city's asking rent per m² for the scenario year (the House Price Index year slider) and its index (2021 = 100): observed to the latest quarter, then the national Pararius growth fading to its average, a trend continuation, not a forecast. The draw is seeded, so a rerun gives the same dwellings. Each rental's price-to-rent ratio uses its property's sale (else listing) price.",
         "eq": ["Price-to-rent = {sale price | monthly rent × 12}"],
         "note": "Higher ratios favour renting: buying costs many years of rent.",
     },

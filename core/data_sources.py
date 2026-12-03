@@ -42,6 +42,16 @@ OTHER_SOURCES = [
      "importer/cbs_woz.py (CBS_WOZ_<year> entries) -> housing.WOZValue",
      "Mean WOZ value of the dwellings (x 1 000 EUR) and the dwelling stock; "
      "no value below 20 dwellings. Column keys differ per table year."),
+    ("CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality)", "Statistics Netherlands (CBS)",
+     "https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet",
+     "importer (CBS_RentCorporation, CBS_RentPrivate) -> housing.RentLevel; housing/calculations/tenure.py",
+     "Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). "
+     "CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there."),
+    ("Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398)", "Pararius",
+     "https://flo.uri.sh/visualisation/30423398/embed",
+     "importer/pararius_rent.py (PARARIUS_RENT) -> housing.MarketRent; housing/calculations/tenure.py",
+     "Quarterly asking rent per m2 per month of 37 cities and the national mean, from Q1 2021. Commercial figures "
+     "published by Pararius: keep the source label; the chart is read from the public embed page."),
     ("CBS StatLine 85773ENG: existing own homes, price indices 2020=100", "Statistics Netherlands (CBS)",
      "https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet",
      "importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex",

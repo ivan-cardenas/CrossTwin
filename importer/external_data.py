@@ -3144,6 +3144,10 @@ def import_dataset(
         from . import cbs_hpi
         return cbs_hpi.fetch(dataset, bbox)
 
+    elif source == "pararius" and fmt == "flourish":
+        from . import pararius_rent
+        return pararius_rent.fetch(dataset, bbox)
+
     elif source == "dnb" and fmt == "dnb_json":
         from . import dnb_mortgage
         return dnb_mortgage.fetch(dataset, bbox)

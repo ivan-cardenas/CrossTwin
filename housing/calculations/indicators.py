@@ -4,9 +4,9 @@ from ..models import (
     HousingSupplyDemand, HousingProject, CentralBankPolicy,
     CreditSupplyConditions, Mortgage, Rentals, HousePriceIndex,
     HousingAffordability, HouseholdSize, ResidentialProperty,
-    NeighborhoodSocialProfile, WOZValue, MortgageRate,
+    NeighborhoodSocialProfile, WOZValue, MortgageRate, MarketRent,
 )
-from administrative.admin_units import cities_within, neighborhoods_within, province_of
+from administrative.admin_units import cities_within, city_of, neighborhoods_within, province_of
 from administrative.models import City, Province
 from builtup.models import Property, ZoningArea, Building
 from physicalEnv.hilucs import hilucs_q
@@ -452,6 +452,64 @@ def calculate_rent_indicators(adminBund):
         'avg_price_to_rent_ratio': round(agg['avg_price_to_rent'], 1) if agg['avg_price_to_rent'] else None,
         'total_rentals': agg['total_count'] or 0,
     }
+
+
+def calculate_rent_history(adminBund):
+    """
+    Asking rent per m2 of the unit's city (Pararius, housing.MarketRent) for the Rental Market card: the quarterly
+    values, the annual series, the national annual series and the rent index curve (2021 = 100, carried on with
+    the national series; chain.rent_curve). Empty ({'curve': None}) for a unit with no city or a city without a
+    series. Read-only; no DAG edge.
+    """
+    city = city_of(adminBund)
+    rows = MarketRent.objects.filter(city=city) if city else MarketRent.objects.none()
+    quarterly = [(r.year, r.quarter, r.rent_EUR_per_sqm) for r in rows.order_by('year', 'quarter')]
+    national = [(r.year, r.quarter, r.rent_EUR_per_sqm)
+                for r in MarketRent.objects.filter(region='National', city__isnull=True).order_by('year', 'quarter')]
+    if not quarterly:
+        return {'city': city, 'curve': None, 'quarterly': [], 'annual': [], 'national': []}
+    annual, national_annual = chain.annual_rent_series(quarterly), chain.annual_rent_series(national)
+    return {'city': city, 'quarterly': quarterly, 'annual': annual, 'national': national_annual,
+            'latest': quarterly[-1], 'curve': chain.rent_curve(annual, national_annual)}
+
+
+def rent_at_year(history, year):
+    """
+    The card's asking-rent values for the scenario `year`: {'rent_index', 'rent_yoy_change', 'rent_projected',
+    'rent_per_sqm' (the newest quarter x the index of `year` over that of the last observed year), 'rent_quote'
+    (label of the newest quarter), 'rent_base_year'}; None without a curve.
+    """
+    curve = (history or {}).get('curve')
+    if not curve:
+        return None
+    latest_year, latest_quarter, latest_rent = history['latest']
+    index, previous, projected = chain.hpi_at(curve, year)
+    factor = chain.rent_year_factor(curve, year, curve['observed'][-1][0]) if year else 1.0
+    yoy = round((index - previous) / previous * 100, 1) if index and previous else None
+    return {'rent_index': round(index, 1) if index else None, 'rent_yoy_change': yoy, 'rent_projected': projected,
+            'rent_per_sqm': round(latest_rent * factor, 2), 'rent_quote': f"Q{latest_quarter} {latest_year}",
+            'rent_base_year': curve['base_year'], 'rent_city': history['city'].cityName if history.get('city') else None}
+
+
+def rent_chart(history, year=None):
+    """
+    Chart geometry of the rent index curve (observed, then the extrapolation) in a window of chain.HPI_WINDOW_YEARS
+    years centred on the scenario `year`, and its unit label; (None, '') without a curve.
+    """
+    from . import charts
+
+    curve = (history or {}).get('curve')
+    if not curve:
+        return None, ''
+    first, last = hpi_window(curve, year if year is not None else curve['observed'][-1][0])
+    observed = [p for p in curve['observed'] if first <= p[0] <= last]
+    projected = [p for p in curve['projected'] if first <= p[0] <= last]
+    if projected and observed:
+        projected = [observed[-1]] + projected
+    return charts.line_chart([
+        {"key": "index", "label": f"Observed (base year {curve['base_year']} = 100)", "points": observed},
+        {"key": "projection", "label": "Trend extrapolation", "points": projected},
+    ]), f"index ({curve['base_year']} = 100) · {first}-{last}"
 
 
 # -- House Price Index --------------------------------------------------------

@@ -20,6 +20,9 @@ from .calculations.indicators import (
     calculate_pipeline_land_take,
     calculate_mortgage_indicators,
     calculate_rent_indicators,
+    calculate_rent_history,
+    rent_at_year,
+    rent_chart,
     calculate_house_price_index,
     hpi_at_year,
     build_curve,
@@ -62,6 +65,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
     land_take = calculate_pipeline_land_take(adminUnit, year)
     mortgage = calculate_mortgage_indicators(adminUnit, year)
     rent = calculate_rent_indicators(adminUnit)
+    rent_history = calculate_rent_history(adminUnit)
     price_history = calculate_price_history(adminUnit)
     hpi = calculate_house_price_index(adminUnit, year)
     property_ind = calculate_property_indicators(adminUnit)
@@ -83,6 +87,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
         'land_take': land_take,
         'mortgage': mortgage,
         'rent': rent,
+        'rent_history': rent_history,
         'hpi': hpi,
         'price_history': price_history,
         'property': property_ind,
@@ -285,6 +290,7 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     curve = build_curve(history, hpi_long_run) if long_run_moved else stored_curve
     hpi = {**data['hpi'], **(hpi_at_year(curve, year) or {})} if year else dict(data['hpi'])
     price_chart_geometry, price_chart_unit = price_chart(history, year, curve)
+    rent_chart_geometry, rent_chart_unit = rent_chart(data.get('rent_history'), year)
     prop = data['property']
     zoning = data['zoning']
     aff = data['affordability']
@@ -415,6 +421,9 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'avg_annual_rent': rent.get('avg_annual_rent'),
         'avg_price_to_rent_ratio': rent.get('avg_price_to_rent_ratio'),
         'total_rentals': rent.get('total_rentals', 0),
+        **(rent_at_year(data.get('rent_history'), year) or {}),
+        'rent_chart': rent_chart_geometry,
+        'rent_chart_unit': rent_chart_unit,
 
         # -- House Price Index --
         'hpi_value': hpi.get('avg_index'),
@@ -625,3 +634,34 @@ def price_model_reprice(request):
         logging.getLogger(__name__).exception('Repricing failed')
         return JsonResponse({'error': 'The repricing failed; see the server log.'}, status=500)
     return JsonResponse(_model_summary(model, repriced))
+
+
+@require_POST
+def tenure_assign(request):
+    """
+    Draw which dwellings are rented from the CBS rental shares and give them the CBS mean rent of their
+    municipality; the rest are owner-occupied (staff). Seeded, so a rerun gives the same dwellings.
+    """
+    from .calculations import chain, tenure
+
+    if not request.user.is_staff:
+        return JsonResponse({'error': 'Log in as a staff user to assign the tenure.'}, status=403)
+    try:
+        seed = int(request.POST.get('seed') or chain.TENURE_SEED)
+        city = int(request.POST['city']) if request.POST.get('city') else None
+    except ValueError:
+        return JsonResponse({'error': 'The seed and the city must be whole numbers.'}, status=400)
+    try:
+        result = tenure.assign_tenure(city_id=city, seed=seed)
+    except Exception:
+        logging.getLogger(__name__).exception('Tenure assignment failed')
+        return JsonResponse({'error': 'The tenure assignment failed; see the server log.'}, status=500)
+    message = (f"{result['rented']} of {result['dwellings']} dwellings rented, {result['owner']} owner-occupied"
+               f" (seed {result['seed']}).")
+    if result['market_rent']:
+        message += f" {result['market_rent']} private rentals use the Pararius asking rent per m²."
+    if result['no_share']:
+        message += f" {result['no_share']} have no rental share (import the PC6 postcode areas)."
+    if result['no_rent']:
+        message += f" {result['no_rent']} rented dwellings have no CBS rent yet (import CBS_RentCorporation and CBS_RentPrivate)."
+    return JsonResponse({**result, 'message': message})

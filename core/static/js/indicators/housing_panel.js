@@ -97,13 +97,13 @@
     if (other) window.htmx.trigger(other, 'change');
   }
 
-  // Staff buttons of the modelled-price card (fit / reprice). The card is swapped by htmx, so the
+  // Staff buttons of the modelled-price card (fit / reprice) and of the rental card (assign rented dwellings). The card is swapped by htmx, so the
   // handler is delegated once on the body.
   if (!window._housingPriceModelListenerAttached) {
     document.body.addEventListener('click', function (evt) {
       const btn = evt.target.closest('[data-price-model-url]');
       if (!btn) return;
-      const card = btn.closest('#modelled-price-card');
+      const card = btn.closest('#modelled-price-card, #rental-card');
       const status = card && card.querySelector('.pm-status');
       const token = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '';
       card.querySelectorAll('.pm-btn').forEach(b => { b.disabled = true; });
