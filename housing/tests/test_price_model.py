@@ -28,6 +28,10 @@ from housing.models import NeighborhoodSocialProfile, PostcodePrice, PriceModel,
 SRID = settings.COORDINATE_SYSTEM
 DWELLING = ["Residential function"]
 SUPERMARKET, STATION = "walk:supermarket", "bike:train_station"
+# Distances derived from the accessibility model, so the tests follow its parameters (builtup/calculations/chain.py):
+# NEAR_M is inside the full-value distance (term value 100), CUTOFF_M is where the decay reaches F_AT_CUTOFF.
+NEAR_M = access_chain.FULL_VALUE_M["walk"]
+CUTOFF_M = access_chain.CUTOFF_M["walk"]
 BETAS = {SUPERMARKET: 0.004, STATION: 0.002}
 # the city-wide equation of a fit: ln price = a + sum beta A + gamma z + mu_c, times the smearing factor
 PREDICTION = {"form": "linear", "intercept": 11.0, "terms": BETAS, "controls": {"constructionYear": -0.002, "ses": 0.1},
@@ -122,7 +126,7 @@ class TermTests(SimpleTestCase):
             self.assertIn(chain.term_key("bike", category), terms)
 
     def test_term_values_follow_the_distance_decay_of_the_score(self):
-        values = chain.term_values({"supermarket": [400.0], "shop": [400.0], "bus_stop": [1600.0]}, "walk")
+        values = chain.term_values({"supermarket": [NEAR_M], "shop": [NEAR_M], "bus_stop": [CUTOFF_M]}, "walk")
         self.assertEqual(len(values), len(access_chain.CATEGORIES))
         self.assertAlmostEqual(values["walk:supermarket"], 100.0)          # inside the full-value distance
         self.assertAlmostEqual(values["walk:shop"], 100 * 1.0 / 1.75)      # only the nearest of three weighted shops
@@ -446,26 +450,26 @@ class PropertyPriceTests(TestCase):
         return math.exp(7.0 + 0.004 * value_at("supermarket", metres) - 0.002 * year)
 
     def test_an_accessibility_change_reprices_the_dwellings_of_that_building_only(self):
-        self._supermarket(self.building, 400.0)
-        self._supermarket(self.other, 400.0)
+        self._supermarket(self.building, NEAR_M)
+        self._supermarket(self.other, NEAR_M)
         self._send(self.building)
-        self.assertAlmostEqual(self.price(self.home), self.expected(400.0), places=2)
+        self.assertAlmostEqual(self.price(self.home), self.expected(NEAR_M), places=2)
         self.assertIsNone(self.price(self.neighbour))
 
     def test_the_woz_value_is_calibration_not_an_input(self):
-        self._supermarket(self.building, 400.0)
-        self._supermarket(self.other, 400.0)
+        self._supermarket(self.building, NEAR_M)
+        self._supermarket(self.other, NEAR_M)
         property_price.reprice()
         self.assertAlmostEqual(self.price(self.home), self.price(self.neighbour))     # WOZ 5000 against 3000 per m2
         PostcodePrice.objects.filter(postcode6="7511AA").update(avgWOZ_EUR=999_000.0)
         property_price.reprice()
-        self.assertAlmostEqual(self.price(self.home), self.expected(400.0), places=2)
+        self.assertAlmostEqual(self.price(self.home), self.expected(NEAR_M), places=2)
 
     def test_a_new_amenity_nearby_raises_the_price_and_the_label_and_fit_are_stored(self):
         self._supermarket(self.building, 1000.0)
         self._send(self.building)
         before = self.price(self.home)
-        self._supermarket(self.building, 150.0)      # a supermarket was added next door
+        self._supermarket(self.building, NEAR_M)      # a supermarket was added next door
         self._send(self.building)
         self.assertAlmostEqual(self.price(self.home) / before, math.exp(0.004 * (100.0 - value_at("supermarket", 1000.0))), places=2)
         self.home.refresh_from_db()
@@ -479,36 +483,36 @@ class PropertyPriceTests(TestCase):
         prediction = {**self.prediction, "terms": {SUPERMARKET: 0.004, "walk:train_station": -0.003}}
         PriceModel.objects.filter(pk=self.model.pk).update(termBetas=prediction["terms"], prediction=prediction)
         Accessibility.objects.create(building=self.building, mode="walk", score=50.0, method="m1",
-                                     distances={"supermarket": [400.0], "train_station": [400.0]},
+                                     distances={"supermarket": [NEAR_M], "train_station": [NEAR_M]},
                                      geom=Point(257000.0, 470000.0, srid=SRID))
         self._send(self.building)
         self.assertAlmostEqual(self.price(self.home), math.exp(7.0 + 0.004 * 100 - 0.003 * 100 - 0.002 * 1970), places=2)
 
     def test_the_controls_of_the_building_are_used_and_a_missing_one_is_the_fit_mean(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         Building.objects.filter(pk=self.building.pk).update(constructionYear=1920)
         self._send(self.building)
-        self.assertAlmostEqual(self.price(self.home), self.expected(400.0, year=1920), places=2)
+        self.assertAlmostEqual(self.price(self.home), self.expected(NEAR_M, year=1920), places=2)
         Building.objects.filter(pk=self.building.pk).update(constructionYear=1005)      # a BAG placeholder
         self._send(self.building)
-        self.assertAlmostEqual(self.price(self.home), self.expected(400.0, year=1960), places=2)
+        self.assertAlmostEqual(self.price(self.home), self.expected(NEAR_M, year=1960), places=2)
 
     def test_a_municipality_the_fit_does_not_know_keeps_the_stored_value(self):
         Property.objects.filter(pk=self.home.pk).update(modelledPrice_EUR_per_sqm=1234.0)
         PostcodePrice.objects.update(city=None)
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._send(self.building)
         self.assertEqual(self.price(self.home), 1234.0)
 
     def test_without_a_fit_nothing_is_written(self):
         PriceModel.objects.update(isActive=False)
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._send(self.building)
         self.assertIsNone(self.price(self.home))
 
     def test_a_fit_without_the_equation_writes_nothing(self):
         PriceModel.objects.update(prediction={})
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._send(self.building)
         self.assertIsNone(self.price(self.home))
 
@@ -517,19 +521,19 @@ class PropertyPriceTests(TestCase):
         self._send(self.building)                          # no distances stored for the building
         self.assertEqual(self.price(self.home), 1234.0)
         PostcodePrice.objects.all().delete()               # the dwelling's postcode area is not stored
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._send(self.building)
         self.assertEqual(self.price(self.home), 1234.0)
 
     def test_only_dwellings_are_priced(self):
         shop = Property.objects.create(name="s", grossArea=50, usageFunction=["Shop function"], postalCode="7511AA",
                                        geom=Point(257005.0, 470000.0, srid=SRID))
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._send(self.building)
         self.assertIsNone(self.price(shop))
 
     def test_a_signal_with_many_buildings_is_one_refresh(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._supermarket(self.other, 300.0)
         with mock.patch.object(property_price, "reprice", wraps=property_price.reprice) as reprice:
             self._send(self.building, self.other)
@@ -548,8 +552,8 @@ class PropertyPriceTests(TestCase):
         reprice.assert_not_called()
 
     def test_reprice_of_everything_matches_the_signal_path(self):
-        self._supermarket(self.building, 400.0)
-        self._supermarket(self.other, 400.0)
+        self._supermarket(self.building, NEAR_M)
+        self._supermarket(self.other, NEAR_M)
         self.assertEqual(property_price.reprice(), 2)
         self.assertAlmostEqual(self.price(self.home), self.price(self.neighbour))
 
@@ -560,7 +564,7 @@ class PropertyPriceTests(TestCase):
         return {"summary": summary, "model": model}
 
     def test_dashboard_with_default_controls_equals_the_stored_mean(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         self._supermarket(self.other, 700.0)
         property_price.reprice()
         indicators = views._modelled_price_indicators(self._mp())
@@ -572,10 +576,10 @@ class PropertyPriceTests(TestCase):
         self.assertEqual(indicators["mp_level"], 4000)                                          # mean CBS WOZ of the two areas
 
     def test_the_dashboard_uses_the_chain_factor_of_the_stored_equation(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         property_price.reprice()
         stored = Property.objects.get(pk=self.home.pk).modelledPrice_EUR_per_sqm
-        direct = chain.modelled_price_per_sqm(self.prediction, {SUPERMARKET: value_at("supermarket", 400.0)},
+        direct = chain.modelled_price_per_sqm(self.prediction, {SUPERMARKET: value_at("supermarket", NEAR_M)},
                                               {"constructionYear": 1970}, 503)
         self.assertAlmostEqual(stored, direct, places=1)
         shown = property_price.mean_price(self._mp(prefix="7511AA")["summary"])
@@ -587,7 +591,7 @@ class PropertyPriceTests(TestCase):
             "walk:shop": {"status": "dropped", "reason": "redundant with walk:supermarket (|r| = 0.99 >= 0.9)"},
             "walk:park": {"status": "dropped", "reason": "too little variation (sd 0.00 < 1 score points)"}}}
         PriceModel.objects.filter(pk=self.model.pk).update(screening=screening)
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         property_price.reprice()
         model = views._modelled_price_indicators(self._mp())["mp_model"]
         self.assertEqual([(t["category"], t["mode"]) for t in model["kept"]], [("supermarket", "walk")])
@@ -601,7 +605,7 @@ class PropertyPriceTests(TestCase):
         self.assertFalse(indicators["mp_has_model"])
 
     def test_panel_renders_the_card_without_market_or_accessibility_sliders(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         property_price.reprice()
         url = reverse("housing:housing_indicators", args=["neighborhood", self.hood.pk, 2025])
         response = Client().get(url, HTTP_HX_REQUEST="true")
@@ -624,7 +628,7 @@ class PropertyPriceTests(TestCase):
         self.assertNotIn("data-price-model-unit", html)
 
     def test_recalculate_ignores_the_removed_parameters(self):
-        self._supermarket(self.building, 400.0)
+        self._supermarket(self.building, NEAR_M)
         property_price.reprice()
         url = reverse("housing:recalculate_indicators", args=["neighborhood", self.hood.pk, 2025])
         response = Client().get(url, {"market_growth": "999", "beta_mult": "-5", "access_delta": "50"})
@@ -769,7 +773,7 @@ class PostcodeFitTests(TestCase):
         for i in range(10):    # the BAG postcode comes with a space in some sources
             self._dwelling(257000.0 + i, "7511 AA", building=self.building)
             self._dwelling(257200.0 + i, "7511AB", area=100.0, building=self.other)
-        for building, metres, score_walk, score_bike in ((self.building, 400.0, 50.0, 60.0), (self.other, 1000.0, 70.0, 80.0)):
+        for building, metres, score_walk, score_bike in ((self.building, NEAR_M, 50.0, 60.0), (self.other, 1000.0, 70.0, 80.0)):
             for mode, score in (("walk", score_walk), ("bike", score_bike)):
                 Accessibility.objects.create(building=building, mode=mode, score=score, method="m1",
                                              distances={"supermarket": [metres]},
@@ -797,7 +801,7 @@ class PostcodeFitTests(TestCase):
         near = PostcodePrice.objects.get(postcode6="7511AA").baselineCategories
         far = PostcodePrice.objects.get(postcode6="7511AB").baselineCategories
         self.assertEqual(len(near), len(chain.candidate_terms()))
-        self.assertEqual(near["walk:supermarket"], 100.0)                 # 400 m: inside the full-value distance
+        self.assertEqual(near["walk:supermarket"], 100.0)                 # NEAR_M: inside the full-value distance
         self.assertAlmostEqual(far["walk:supermarket"], round(value_at("supermarket", 1000.0), 2))
         self.assertAlmostEqual(far["bike:supermarket"], round(value_at("supermarket", 1000.0, "bike"), 2))
         self.assertEqual(near["walk:train_station"], 0.0)                 # none reachable

@@ -50,6 +50,10 @@ dependencies = [
     "libpysal>=4.15.1",
     "esda>=2.10.0",
     "spreg>=1.9.2",
+    "pygeoapi>=0.24.0",
+    "sqlalchemy>=2.1.9",
+    "geoalchemy2>=0.21.0",
+    "tinydb>=4.9.0",
 ]
 
 [project.optional-dependencies]

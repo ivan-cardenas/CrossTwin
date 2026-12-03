@@ -76,7 +76,7 @@ TABLE_5_1 = [
 
 
 def seed(apps, schema_editor):
-    from physicalEnv.albedo import material_code_for
+    from physicalEnv.calculations.albedo import material_code_for
 
     Material = apps.get_model("physicalEnv", "SurfaceMaterialProperties")
     Classes = apps.get_model("physicalEnv", "LandCoverClasses")

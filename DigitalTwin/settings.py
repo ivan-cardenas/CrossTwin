@@ -134,7 +134,8 @@ INSTALLED_APPS = [
     "nature",
     
     "mainMap",
-    
+    # OGC API config generator + processes (no layer models; not in core/utils allowed_apps)
+    "ogcapi",
 ]
 
 MIDDLEWARE = [
@@ -324,3 +325,36 @@ CRISPY_TEMPLATE_PACK = "tailwind"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
+
+# --- OGC API (pygeoapi mounted at /ogc/, see ogcapi/ and docs/claude/ogc-api.md) ---
+# pygeoapi.django_.views reads these three names from settings. They are lazy so
+# pygeoapi (numpy/shapely/pyproj) is only imported on the first /ogc/ request.
+from ogcapi import config as _ogc_config  # noqa: E402  (light module, no pygeoapi import)
+
+OGC_API_BASE_URL = os.environ.get("OGC_API_BASE_URL", "http://127.0.0.1:8000/ogc").rstrip("/")
+# Deployment-specific server/metadata values (all overridable from .env); the
+# generated pygeoapi config is built from this dict in ogcapi/config.py.
+OGC_API = {
+    "TITLE": os.environ.get("OGC_API_TITLE", "CrossTwin OGC API"),
+    "DESCRIPTION": os.environ.get(
+        "OGC_API_DESCRIPTION", "OGC API access to the CrossTwin digital twin for Dutch urban data."),
+    "KEYWORDS": [k.strip() for k in os.environ.get(
+        "OGC_API_KEYWORDS", "digital twin,geospatial,Netherlands").split(",") if k.strip()],
+    "PROVIDER_NAME": os.environ.get("OGC_API_PROVIDER_NAME", "CrossTwin"),
+    "HOME_URL": os.environ.get("OGC_API_HOME_URL", OGC_API_BASE_URL),
+    "LICENSE_NAME": os.environ.get("OGC_API_LICENSE_NAME", "CC-BY 4.0"),
+    "LICENSE_URL": os.environ.get("OGC_API_LICENSE_URL", "https://creativecommons.org/licenses/by/4.0/"),
+    "TERMS_URL": os.environ.get("OGC_API_TERMS_URL", "https://creativecommons.org/licenses/by/4.0/"),
+    "LANGUAGE": os.environ.get("OGC_API_LANGUAGE", "en-US"),
+    "CORS": os.environ.get("OGC_API_CORS", "true").lower() == "true",
+    "DEFAULT_ITEMS": int(os.environ.get("OGC_API_DEFAULT_ITEMS", "100")),
+    "MAX_ITEMS": int(os.environ.get("OGC_API_MAX_ITEMS", "10000")),
+    "LOG_LEVEL": os.environ.get("OGC_API_LOG_LEVEL", "WARNING"),
+    "MAP_TILES_URL": os.environ.get("OGC_API_MAP_TILES_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
+    "MAP_ATTRIBUTION": os.environ.get("OGC_API_MAP_ATTRIBUTION", "&copy; OpenStreetMap contributors"),
+}
+PYGEOAPI_CONFIG = _ogc_config.lazy_config()
+OPENAPI_DOCUMENT = _ogc_config.lazy_openapi()
+API_RULES = _ogc_config.lazy_api_rules()
+# NL API Design Rules: no trailing slashes (pygeoapi does the same via strict_slashes).
+APPEND_SLASH = not _ogc_config.strict_slashes()

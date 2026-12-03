@@ -126,8 +126,6 @@ def refresh_edited_cog(dsm):
     """
     from django.db.models import Max
 
-    from core.rasterOperations import cog_overview_level
-
     from . import svf
     from ..models import DigitalSurfaceModel, DSMEdit
 
@@ -182,6 +180,8 @@ def write_edited_cog(dsm, areas, base_path):
     import rasterio
     from rio_cogeo.cogeo import cog_translate
     from rio_cogeo.profiles import cog_profiles
+
+    from core.rasterOperations import cog_overview_level
 
     from . import svf
 

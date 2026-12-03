@@ -832,27 +832,22 @@ def raster_layer_entry(raster):
 ESTIMATED_EXTENT_MIN_ROWS = 100_000
 
 
-def layer_bounds(request, app_label, model_name):
+def layer_extent_wgs84(model):
     """
-    Returns the bounding box of a layer in WGS84, as [[west, south], [east, north]]
-    (what Mapbox GL's fitBounds takes).
-    URL: /api/layers/<app_label>/<model_name>/bounds/
+    (west, south, east, north) of a model's layer in WGS84, or None when it has
+    no rows. Shared by the map's bounds endpoint and the OGC API config
+    generator (ogcapi/management/commands/ogc_config.py).
 
     For large tables it uses ST_EstimatedExtent, which answers from the
     planner's statistics instead of scanning the table. Those statistics are
     only as fresh as the last ANALYZE, so smaller tables (where a scan is
     cheap anyway) and tables without statistics get the exact ST_Extent.
     """
-    key = f"{app_label}.{model_name}"
-    if key not in MODEL_REGISTRY:
-        raise Http404(f"Model '{key}' not found in registry")
-    model = MODEL_REGISTRY[key]
-
     geom_field = next(
         (f for f in model._meta.get_fields() if isinstance(f, gis_models.GeometryField)), None
     )
     if geom_field is None:
-        raise Http404(f"Model '{key}' has no geometry field")
+        raise ValueError(f"{model._meta.label} has no geometry field")
 
     table = model._meta.db_table
     to_wgs84 = (
@@ -879,11 +874,30 @@ def layer_bounds(request, app_label, model_name):
             cursor.execute(f'SELECT ST_Extent(t."{geom_field.column}")::text FROM "{table}" t {where}', params)
             extent = cursor.fetchone()[0]
         if extent is None:
-            return JsonResponse({'bounds': None})
+            return None
 
         cursor.execute(to_wgs84, [extent])
-        west, south, east, north = cursor.fetchone()
+        return tuple(cursor.fetchone())
 
+
+def layer_bounds(request, app_label, model_name):
+    """
+    Returns the bounding box of a layer in WGS84, as [[west, south], [east, north]]
+    (what Mapbox GL's fitBounds takes).
+    URL: /api/layers/<app_label>/<model_name>/bounds/
+    """
+    key = f"{app_label}.{model_name}"
+    if key not in MODEL_REGISTRY:
+        raise Http404(f"Model '{key}' not found in registry")
+    model = MODEL_REGISTRY[key]
+
+    if not any(isinstance(f, gis_models.GeometryField) for f in model._meta.get_fields()):
+        raise Http404(f"Model '{key}' has no geometry field")
+
+    extent = layer_extent_wgs84(model)
+    if extent is None:
+        return JsonResponse({'bounds': None})
+    west, south, east, north = extent
     return JsonResponse({'bounds': [[west, south], [east, north]]})
 
 

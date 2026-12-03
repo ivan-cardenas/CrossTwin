@@ -31,6 +31,8 @@ urlpatterns = [
     path("physicalEnv/", include("physicalEnv.urls")),
     path("weather/", include("weather.urls")),
     path("importer/", include("importer.urls")),
+    # OGC API (pygeoapi, lazy-loaded): /ogc/v1/...
+    path("ogc/", include('ogcapi.urls')),
     path("", include("mainMap.urls")),
     path("api/", include('core.urls')),
 ]

@@ -13,5 +13,8 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+rem Regenerate the OGC API config (ogcapi/generated/, gitignored) from the model registry.
+uv run --inexact python manage.py ogc_config
+if errorlevel 1 echo OGC API config generation failed: /ogc/ serves an empty catalogue until it succeeds.
 start "Django" cmd /k "uv run --inexact python manage.py runserver 8000"
 start "TiTiler" cmd /k "uv run --inexact uvicorn tiler:app --port 8001 --reload"
