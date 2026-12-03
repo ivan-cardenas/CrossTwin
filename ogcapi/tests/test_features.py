@@ -73,7 +73,7 @@ class CollectionsTests(OgcApiTestCase):
     def test_collections_match_registry(self):
         r, body = self.get_json('/collections?limit=1000')
         self.assertEqual(r.status_code, 200)
-        self.assertEqual({c['id'] for c in body['collections']}, published_ids())
+        self.assertEqual({c['id'] for c in body['collections']}, published_ids() | {'catalogue'})
 
     def test_collection_storage_crs_and_crs_list(self):
         r, body = self.get_json('/collections/administrative-province')
@@ -161,4 +161,28 @@ class QueryCountAndDeterminismTests(OgcApiTestCase):
             for d in (a, b):
                 call_command('ogc_config', output_dir=d, stdout=StringIO())
             for name in ('pygeoapi-config.yml', 'openapi.json'):
-                self.assertEqual((Path(a) / name).read_bytes(), (Path(b) / name).read_bytes(), name)
+                # the config embeds the (temp) output directory of the catalogue file
+                first = (Path(a) / name).read_text(encoding='utf8').replace(a, '<out>')
+                second = (Path(b) / name).read_text(encoding='utf8').replace(b, '<out>')
+                self.assertEqual(first, second, name)
+
+
+class NoTransactionsTests(OgcApiTestCase):
+    """Features Part 4 stays off: writes must go through save() and the DAG receivers."""
+
+    def test_part_4_is_not_declared(self):
+        conf = ' '.join(self.get_json('/conformance')[1]['conformsTo'])
+        self.assertNotIn('ogcapi-features-4', conf)
+
+    def test_items_are_read_only(self):
+        for cid in ('administrative-province', 'catalogue'):
+            r = self.client.options(f'/ogc/v1/collections/{cid}/items')
+            allow = r.headers.get('Allow', '')
+            for verb in ('POST', 'PUT', 'DELETE'):
+                self.assertNotIn(verb, allow, f'{cid}: {allow}')
+        r = self.client.post('/ogc/v1/collections/administrative-province/items',
+                             data='{"type":"Feature","geometry":null,"properties":{}}',
+                             content_type='application/geo+json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('not editable', r.content.decode())
+        self.assertEqual(self.client.delete('/ogc/v1/collections/administrative-province/items/1').status_code, 400)

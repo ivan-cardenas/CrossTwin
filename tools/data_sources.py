@@ -48,6 +48,10 @@ def _endpoint(entry):
     return f"{url}{layer}" if url else "–"
 
 
+# Public name for ogcapi/catalogue.py: the catalogue and DATA_SOURCES.md render endpoints identically.
+endpoint = _endpoint
+
+
 def render():
     from core.data_sources import OTHER_SOURCES, REFERENCES
     from importer.external_catalog import EXTERNAL_DATA_CATALOG, SOURCE_INFO

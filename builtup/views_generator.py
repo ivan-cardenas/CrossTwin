@@ -84,11 +84,13 @@ def generator_projects(request):
     return _json({"projects": projects, "can_commit": request.user.is_staff})
 
 
-@require_POST
-def generator_preview(request):
+def compute_preview(data):
     """
-    What-if: the site check, the generated layout on the buildable part, its
-    metrics and the regulation findings. Writes nothing (DAG rule 8).
+    The what-if of the generator for a body `data` ({"outline": GeoJSON polygon (WGS84),
+    "params": {...}}): the site check, the generated layout on the buildable part, its
+    metrics and the regulation findings. Raises ValueError for a bad outline or parameters.
+    Shared by generator_preview and the OGC process (ogcapi/processes/neighbourhood.py).
+    Writes nothing (DAG rule 8).
     """
     from shapely import wkb
     from shapely.geometry import Polygon
@@ -96,15 +98,11 @@ def generator_preview(request):
     from .calculations import generative, regulations
     from .calculations.site import site_constraints
 
-    try:
-        data = _body(request)
-        outline = _outline(data)
-        site = site_constraints(outline)
-        shape = lambda g: wkb.loads(bytes(g.wkb))
-        layout = generative.generate(shape(outline), data.get("params"),
-                                     buildable=Polygon() if site.buildable.empty else shape(site.buildable))
-    except ValueError as exc:
-        return _json({"error": str(exc)}, status=400)
+    outline = _outline(data)
+    site = site_constraints(outline)
+    shape = lambda g: wkb.loads(bytes(g.wkb))
+    layout = generative.generate(shape(outline), data.get("params"),
+                                 buildable=Polygon() if site.buildable.empty else shape(site.buildable))
     srid = outline.srid
     site_features = []
     if site.excluded is not None and not site.excluded.empty:
@@ -118,13 +116,22 @@ def generator_preview(request):
                     typology=b["typology"])
            for b in layout.buildings]
     )
-    return _json({
+    return {
         "layout": {"type": "FeatureCollection", "features": site_features + features},
         "metrics": layout.metrics,
         "params": layout.params,
         "site": {"findings": site.findings, "blocked": site.blocked},
         "regulations": regulations.check(layout.buildings, layout.params["unit_gfa_m2"]),
-    })
+    }
+
+
+@require_POST
+def generator_preview(request):
+    """What-if preview of the neighbourhood generator (see compute_preview). Writes nothing."""
+    try:
+        return _json(compute_preview(_body(request)))
+    except ValueError as exc:
+        return _json({"error": str(exc)}, status=400)
 
 
 @require_POST

@@ -371,28 +371,23 @@ def _resolve_unit(level, location):
     return resolve_admin_unit(level, location)
 
 
-def climate_effects(request):
+def compute_climate_effects(params):
     """
-    Effects of a KNMI'23 scenario on the Water Supply and Urban Heat
-    indicators of the selected unit: the current climate with the 2025
-    population against the scenario with its horizon year's population
-    (weather/calculations/climate.py::population_year). Both sides run the
-    panels' own _build_indicators (urban_heat, watersupply) with the same
-    population what-if (`pop_scenario`, `pop_growth`); nothing is written.
-    URL: /api/climate/effects/?climate=&heat=&level=&location=&pop_scenario=&pop_growth=
-    DAG edges: Climate_Change -> Meteorology (what-if),
-               Population_Growth -> Total_Population -> Total_Water_Demand
+    The context of the Scenarios panel's effects table for the query `params` (`climate`,
+    `heat`, `level`, `location`, `pop_scenario`, `pop_growth`; any mapping with .get).
+    Shared by the view below and the OGC process (ogcapi/processes/climate.py). Writes nothing.
+    See climate_effects for the equations and DAG edges.
     """
     from administrative.calculations.population import is_extrapolated, population_params
     from urban_heat import views as heat_views
     from watersupply import views as water_views
     from weather.calculations import climate
 
-    key = climate.normalize(request.GET.get('climate'))
-    heat = climate.normalize_heat(request.GET.get('heat'))
-    level = request.GET.get('level') or 'province'
-    location = request.GET.get('location') or 'Demo'
-    pop_scenario, pop_growth = population_params(request.GET)
+    key = climate.normalize(params.get('climate'))
+    heat = climate.normalize_heat(params.get('heat'))
+    level = params.get('level') or 'province'
+    location = params.get('location') or 'Demo'
+    pop_scenario, pop_growth = population_params(params)
     now_year, future_year = climate.CURRENT_POPULATION_YEAR, climate.population_year(key)
 
     heat_data = heat_views._get_adminUnit_data(level, location) or heat_views.MOCK_DATA
@@ -410,7 +405,7 @@ def climate_effects(request):
         {**_heat_effects(heat_now), **water_now},
         {**_heat_effects(heat_future), **water_future},
     )
-    return render(request, 'mainMap/partials/climate_effects.html', {
+    return {
         'scenario': climate.describe(key),
         'heat_label': climate.HEAT_MODES[heat],
         'now_year': now_year,
@@ -419,7 +414,23 @@ def climate_effects(request):
         'future_extrapolated': is_extrapolated(_resolve_unit(level, location), future_year),
         'weather_source': heat_now.get('weather_source'),
         'rows': rows,
-    })
+        'using_mock': heat_data is heat_views.MOCK_DATA,   # unknown unit: the demo data answered
+    }
+
+
+def climate_effects(request):
+    """
+    Effects of a KNMI'23 scenario on the Water Supply and Urban Heat
+    indicators of the selected unit: the current climate with the 2025
+    population against the scenario with its horizon year's population
+    (weather/calculations/climate.py::population_year). Both sides run the
+    panels' own _build_indicators (urban_heat, watersupply) with the same
+    population what-if (`pop_scenario`, `pop_growth`); nothing is written.
+    URL: /api/climate/effects/?climate=&heat=&level=&location=&pop_scenario=&pop_growth=
+    DAG edges: Climate_Change -> Meteorology (what-if),
+               Population_Growth -> Total_Population -> Total_Water_Demand
+    """
+    return render(request, 'mainMap/partials/climate_effects.html', compute_climate_effects(request.GET))
 
 
 # ── GeoJSON endpoint tuning (docs/PERFORMANCE.md §1) ─────────────────────────

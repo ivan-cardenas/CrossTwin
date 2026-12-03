@@ -13,13 +13,13 @@ from unittest import mock
 
 from django.core.management import call_command
 from django.db import connection
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from ogcapi import config as ogc_config
 from ogcapi import urls as ogc_urls
 
 
-class OgcApiTestCase(SimpleTestCase):
+class OgcApiMixin:
     """Generates config + OpenAPI once per class, into a temp dir."""
 
     databases = {'default'}
@@ -59,3 +59,11 @@ class OgcApiTestCase(SimpleTestCase):
     def get_json(self, path, **extra):
         response = self.client.get('/ogc/v1' + path, **extra)
         return response, (response.json() if response.content else None)
+
+
+class OgcApiTestCase(OgcApiMixin, SimpleTestCase):
+    """Autocommit: for tests that read rows through pygeoapi's own connection (Features, Records)."""
+
+
+class OgcApiDbTestCase(OgcApiMixin, TestCase):
+    """Per-test transaction: for processes, which run on Django's connection and may create rows freely."""

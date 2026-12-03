@@ -254,6 +254,34 @@ def _run_json(run):
     }
 
 
+def create_run(data, job_id=None):
+    """
+    Validate the request in `data` (bbox, datetime, resolution, met and person fields; any mapping
+    with .get) and store the queued ThermalComfortRun. Raises BadRequest / SolweigError / MetError.
+    `job_id` links the run to the OGC job that created it. Shared by solweig_calculate (which then
+    starts the run in a thread) and the staff-only OGC process (which runs it to completion).
+    """
+    from physicalEnv.calculations.svf import _storage_box, wgs84_to_storage
+
+    from urban_heat.models import ThermalComfortRun
+
+    from . import inputs
+    from .met import Met
+
+    bbox = _bbox(data.get("bbox"))
+    when = _when(data.get("datetime"), bbox)
+    resolution = _resolution(data)
+    met = Met(**{name: _number(data, name, default, low, high, unit)
+                 for name, default, low, high, unit in MET_FIELDS},
+              **{name: _optional_number(data, name, low, high, unit) for name, low, high, unit in DAY_FIELDS},
+              source=(data.get("source") or "manual")[:60])
+    person = _person(data)
+    p = inputs.plan(wgs84_to_storage(bbox), cell=resolution)  # refuse a too-large view now
+    return ThermalComfortRun.objects.create(
+        area=_storage_box(p["covered"]), bbox_wgs84=bbox, date_time=when, met=met.as_dict(),
+        resolution=resolution, person=person, job_id=job_id)
+
+
 @require_POST
 def solweig_calculate(request):
     if not request.user.is_staff:
@@ -262,29 +290,12 @@ def solweig_calculate(request):
     def view():
         from django.db import transaction
 
-        from physicalEnv.calculations.svf import _storage_box, wgs84_to_storage
-
-        from urban_heat.models import ThermalComfortRun
-
-        from . import inputs, pipeline
-        from .met import Met
+        from . import pipeline
 
         if not pipeline.solweig_available():
             return _error(INSTALL_HINT, status=503)
-        data = request.POST
-        bbox = _bbox(data.get("bbox"))
-        when = _when(data.get("datetime"), bbox)
-        resolution = _resolution(data)
-        met = Met(**{name: _number(data, name, default, low, high, unit)
-                     for name, default, low, high, unit in MET_FIELDS},
-                  **{name: _optional_number(data, name, low, high, unit) for name, low, high, unit in DAY_FIELDS},
-                  source=(data.get("source") or "manual")[:60])
-        person = _person(data)
-        p = inputs.plan(wgs84_to_storage(bbox), cell=resolution)  # refuse a too-large view now
         with transaction.atomic():
-            run = ThermalComfortRun.objects.create(
-                area=_storage_box(p["covered"]), bbox_wgs84=bbox, date_time=when, met=met.as_dict(),
-                resolution=resolution, person=person)
+            run = create_run(request.POST)
             pipeline.start_run(run)
         return JsonResponse(_run_json(run), status=202)
 

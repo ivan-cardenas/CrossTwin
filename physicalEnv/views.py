@@ -116,30 +116,36 @@ def svf_info(request):
     return _run(view)
 
 
+def svf_calculate_payload(data):
+    """
+    Calculate and store the SVF of the view in `data` (bbox, radius, resolution; any mapping with
+    .get) and return the tool's JSON body. Raises BadRequest / SVFError for a bad request. Shared by
+    svf_calculate and the staff-only OGC process (ogcapi/processes/write.py).
+    """
+    from mainMap.views import raster_layer_entry
+
+    from .calculations.svf import calculate_svf
+
+    result = calculate_svf(**_params(data))
+    record = result.record
+    return {
+        "id": record.pk,
+        "model": record._meta.label,
+        "layer": raster_layer_entry(record) if record.cog_path else None,
+        "replaced": result.replaced,
+        "dsm": _dsm_json(result.dsm),
+        "grid": {"width": result.width, "height": result.height, "resolution": result.cell},
+        "radius_m": result.radius_m,
+        "stats": {"min": result.min, "max": result.max, "mean": result.mean},
+        "valid_fraction": result.valid_fraction,
+    }
+
+
 @require_POST
 def svf_calculate(request):
     if not request.user.is_staff:
         return _error("Log in as a staff user (at /admin/) to calculate the SVF.", status=403)
-
-    def view():
-        from mainMap.views import raster_layer_entry
-
-        from .calculations.svf import calculate_svf
-
-        result = calculate_svf(**_params(request.POST))
-        record = result.record
-        return JsonResponse({
-            "id": record.pk,
-            "layer": raster_layer_entry(record) if record.cog_path else None,
-            "replaced": result.replaced,
-            "dsm": _dsm_json(result.dsm),
-            "grid": {"width": result.width, "height": result.height, "resolution": result.cell},
-            "radius_m": result.radius_m,
-            "stats": {"min": result.min, "max": result.max, "mean": result.mean},
-            "valid_fraction": result.valid_fraction,
-        })
-
-    return _run(view)
+    return _run(lambda: JsonResponse(svf_calculate_payload(request.POST)))
 
 
 @require_GET

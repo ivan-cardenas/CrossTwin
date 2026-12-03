@@ -157,34 +157,40 @@ def lst_scenes(request):
     return _run(view)
 
 
+def lst_calculate_payload(data):
+    """
+    Calculate and store the LST of the view in `data` (bbox, sensor, resolution, from, to, scene,
+    use_ndvi; any mapping with .get) and return the tool's JSON body. Raises BadRequest for a bad
+    request. Shared by lst_calculate and the staff-only OGC process (ogcapi/processes/write.py).
+    """
+    from mainMap.views import raster_layer_entry
+
+    from .pipeline import calculate_lst
+
+    p = _params(data)
+    result = calculate_lst(
+        **p,
+        scene_id=data.get("scene") or None,
+        use_ndvi=data.get("use_ndvi", "1") != "0",
+    )
+    record = result.record
+    return {
+        "id": record.pk,
+        "model": record._meta.label,
+        "layer": raster_layer_entry(record) if record.cog_path else None,
+        "replaced": result.replaced,
+        "scene": _scene_json(result.scene),
+        "ndvi": [_ndvi_json(layer) for layer in result.ndvi_layers],
+        "grid": _grid_json(result.grid),
+        "warning": _coverage_warning(p["bbox_wgs84"], result.grid),
+        "stats": result.stats(),
+        "valid_fraction": result.valid_fraction,
+        "tpw_source": result.tpw_source,
+    }
+
+
 @require_POST
 def lst_calculate(request):
     if not request.user.is_staff:
         return _error("Log in as a staff user (at /admin/) to calculate LST.", status=403)
-
-    def view():
-        from mainMap.views import raster_layer_entry
-
-        from .pipeline import calculate_lst
-
-        p = _params(request.POST)
-        result = calculate_lst(
-            **p,
-            scene_id=request.POST.get("scene") or None,
-            use_ndvi=request.POST.get("use_ndvi", "1") != "0",
-        )
-        record = result.record
-        return JsonResponse({
-            "id": record.pk,
-            "layer": raster_layer_entry(record) if record.cog_path else None,
-            "replaced": result.replaced,
-            "scene": _scene_json(result.scene),
-            "ndvi": [_ndvi_json(layer) for layer in result.ndvi_layers],
-            "grid": _grid_json(result.grid),
-            "warning": _coverage_warning(p["bbox_wgs84"], result.grid),
-            "stats": result.stats(),
-            "valid_fraction": result.valid_fraction,
-            "tpw_source": result.tpw_source,
-        })
-
-    return _run(view)
+    return _run(lambda: JsonResponse(lst_calculate_payload(request.POST)))

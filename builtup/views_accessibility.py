@@ -58,23 +58,36 @@ def accessibility_info(request):
     return _json(data)
 
 
+NO_NETWORK = "No street network is stored yet: import 'Walk & bike network (OpenStreetMap)' first."
+
+
+def accessibility_calculate_payload():
+    """
+    Recompute the network accessibility of every building and return the card's JSON body.
+    Raises ValueError(NO_NETWORK) without a stored network. Shared by accessibility_calculate and
+    the staff-only OGC process (ogcapi/processes/write.py).
+    """
+    from .signals import recompute_accessibility
+
+    if not status()["has_network"]:
+        raise ValueError(NO_NETWORK)
+    written = recompute_accessibility()
+    data = status()
+    data["can_calculate"] = True
+    data["written"] = written
+    return data
+
+
 @require_POST
 def accessibility_calculate(request):
     if not request.user.is_staff:
         return _json({"error": "Log in as a staff user to calculate accessibility."}, status=403)
     import logging
 
-    from .signals import recompute_accessibility
-
-    data = status()
-    if not data["has_network"]:
-        return _json({"error": "No street network is stored yet: import 'Walk & bike network (OpenStreetMap)' first."}, status=409)
     try:
-        written = recompute_accessibility()
+        return _json(accessibility_calculate_payload())
+    except ValueError as exc:
+        return _json({"error": str(exc)}, status=409)
     except Exception:
         logging.getLogger(__name__).exception("Accessibility calculation failed")
         return _json({"error": "The calculation failed; see the server log."}, status=500)
-    data = status()
-    data["can_calculate"] = True
-    data["written"] = written
-    return _json(data)

@@ -260,25 +260,36 @@ def _build_indicators(data, green_added_ha=None):
 
 # -- views --------------------------------------------------------------------
 
-def _parse_green_added(request):
+def _parse_green_added(params):
     try:
-        return max(float(request.GET.get('green_added_ha', 0)), 0.0)
-    except ValueError:
+        return max(float(params.get('green_added_ha', 0)), 0.0)
+    except (TypeError, ValueError):
         return 0.0
+
+
+def compute_indicators(level, location, year, params):
+    """
+    (data, indicators) of one unit and year for the query `params` (population what-if,
+    `green_added_ha`; any mapping with .get). The one entry point of the panel views and
+    the OGC process (ogcapi/processes/indicators.py). Writes nothing.
+    """
+    pop_scenario, pop_growth = population_params(params)
+    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
+    if data is None:
+        data = MOCK_DATA
+    return data, _build_indicators(data, green_added_ha=_parse_green_added(params))
 
 
 def builtup_indicators(request, level, location, year):
     pop_scenario, pop_growth = population_params(request.GET)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
-    if data is None:
-        data = MOCK_DATA
+    data, indicators = compute_indicators(level, location, year, request.GET)
 
     context = {
         'adminUnit': data['adminUnit'],
         'level': level,
         'location': location,
         'year': year,
-        'indicators': _build_indicators(data),
+        'indicators': indicators,
         'pop_scenario': pop_scenario,
         'pop_growth': pop_growth,
     }
@@ -289,12 +300,7 @@ def builtup_indicators(request, level, location, year):
 
 
 def recalculate_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
-    if data is None:
-        data = MOCK_DATA
-
-    indicators = _build_indicators(data, green_added_ha=_parse_green_added(request))
+    _, indicators = compute_indicators(level, location, year, request.GET)
     return render(request, 'builtup/partials/indicators_grid.html', {'indicators': indicators})
 
 

@@ -275,6 +275,7 @@ class ThermalComfortRun(models.Model):
                              help_text="WBGT from Tmrt and the met (scenario runs only)")
     climate_run = models.ForeignKey("weather.ClimateScenarioRun", on_delete=models.CASCADE, null=True, blank=True,
                                     related_name="+", help_text="Climate scenario run that started it; empty = the map's tool")
+    job_id = models.CharField(max_length=64, null=True, blank=True, db_index=True, help_text="The OGC API job (ogcapi.Job) that created the run; empty for runs started from the map")
     created = models.DateTimeField(auto_now_add=True)
     finished = models.DateTimeField(null=True, blank=True)
 

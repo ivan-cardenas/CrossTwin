@@ -186,6 +186,18 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 **urban_heat (duplicate of gaps already tracked above)**
 - The "create LST/PET/SVF/SUHII calculation functions, see SOLWEIG" item: LST (`urban_heat/lst/`), SVF (`physicalEnv/calculations/svf.py`) and Tmrt/UTCI/PET (`urban_heat/solweig/`) now exist; SUHII has no calculation yet; `LST -> PET` was dropped from the DAG, PET comes from Tmrt (see the `## urban_heat` section).
 
+## ogcapi (OGC API via pygeoapi, `/ogc/v1`)
+
+- [ ] JSONB / ARRAY / DATE columns log `Unsupported column type` from pygeoapi's SQL provider (`get_fields`): values are served correctly (checked for DATE and ARRAY against the database), but `/schema`, `/queryables` and the OpenAPI document type them as `string` (12 columns in 11 layers; DATE keeps `format: date`). Cosmetic. Either accept, set `OGC_API_LOG_LEVEL=ERROR` to hide the log line, or fix upstream in pygeoapi (`column_type_map` in `provider/sql.py`); do not patch the private function here
+- [ ] Layer schema description is incomplete: `/collections/{id}/schema` and `/queryables` list only column names and types, with no `title` (human label) and no `description`/units per property (pygeoapi's SQL provider reads the database, not the Django fields). Fill them from the models' `verbose_name` and `help_text` (units are mostly in `help_text`, e.g. "people per square kilometer"), for example by emitting a per-collection `fields`/`title` mapping in the generated config or serving the schema from the model metadata (`ogcapi/management/commands/ogc_config.py::feature_resource`)
+- [ ] JSONB value output is unchecked: `housing.HousingProject.generator_params` is the only JSONB column and its table was empty; add a test with a committed row
+- [ ] Six proxy models with a filtering manager are not published as collections (pygeoapi would read the parent's whole table): `builtup.AccessibilityBike`, `AccessibilityWalk`, `UrbanisationCellLocal`, `UrbanisationCellOriginal`, `housing.ResidentialProperty`, `WOZValueLatest`. Publish them through database views if they are needed (`ogcapi/management/commands/ogc_config.py::is_filtered_proxy`)
+- [ ] Raster records in the catalogue have no `dcat:distribution` / links yet (coverage + tile links come with Phase 5); process records come with Phases 3 and 4
+- [ ] pygeoapi 0.24 builds its version prefix as `path('^v1/', ...)`, which never matches in Django; `ogcapi/urls.py` strips the prefix itself. Report upstream and drop the workaround when fixed
+- [ ] Features Part 4 (`create-replace-delete`) is removed from pygeoapi's conformance list by mutating its module-level lists (`ogcapi/urls.py::_drop_unoffered_conformance`); re-check the list names after every pygeoapi upgrade (`ogcapi/tests/test_features.py::NoTransactionsTests`)
+- [ ] `ogcapi/urls.py::ogc_dispatch` is `csrf_exempt` so the open what-if POSTs work for API clients: Phase 4's auth wrapper must re-enforce CSRF and `is_staff` on the write processes
+- [ ] The generated config is read once per process: restart `runserver` after `manage.py ogc_config` (`start.bat` regenerates on every start)
+
 ## OTHERS
 
 - [ ] Add "Various Forest Assets Pack" (https://skfb.ly/pCEzX) by Dari is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). to reference in the map for 3D model

@@ -17,18 +17,36 @@ from django.urls import Resolver404, URLResolver, re_path
 from django.urls.resolvers import RegexPattern
 from django.views.decorators.csrf import csrf_exempt
 
+from ogcapi import auth
+
+
+# Conformance classes pygeoapi declares unconditionally but CrossTwin does not
+# offer: Features Part 4 (transactions). Writes would bypass save() and the DAG
+# receivers (docs/claude/dag-contract.md), so no collection is ``editable`` and
+# the class must not be advertised.
+NOT_OFFERED = ('ogcapi-features-4/', 'ogcapi-records-4/')
+
+
+def _drop_unoffered_conformance():
+    from pygeoapi.api import itemtypes
+    for name in ('CONFORMANCE_CLASSES_FEATURES', 'CONFORMANCE_CLASSES_RECORDS'):
+        classes = getattr(itemtypes, name)
+        classes[:] = [c for c in classes if not any(p in c for p in NOT_OFFERED)]
+
 
 @lru_cache(maxsize=1)
 def _inner_resolver():
     from pygeoapi.django_ import urls as pygeoapi_urls  # heavy import, once
+    _drop_unoffered_conformance()
     patterns = pygeoapi_urls.urlpatterns
     if settings.API_RULES.get_url_prefix():
         patterns = patterns[0].url_patterns  # the routes inside path('^v1/', ...)
     return URLResolver(RegexPattern(r'^/'), patterns)
 
 
-# csrf_exempt: sync what-if processes are open POSTs for API clients. Phase 4's
-# auth wrapper re-enforces CSRF + is_staff on the write processes.
+# csrf_exempt: the read-only what-if processes are open POSTs for API clients.
+# ogcapi.auth.check enforces login, is_staff and CSRF on the write processes and
+# on deleting jobs.
 @csrf_exempt
 def ogc_dispatch(request, rest=''):
     resolver = _inner_resolver()
@@ -39,11 +57,22 @@ def ogc_dispatch(request, rest=''):
         if rest != prefix and not rest.startswith(prefix + '/'):
             raise Http404('Unknown OGC API path')
         rest = rest[len(prefix):]
+    path = '/' + rest.lstrip('/')
+    denied = auth.check(request, path)
+    if denied is not None:
+        return denied
     try:
-        match = resolver.resolve('/' + rest.lstrip('/'))
+        match = resolver.resolve(path)
     except Resolver404:
         raise Http404('Unknown OGC API path')
-    return match.func(request, *match.args, **match.kwargs)
+    auth.set_current_user(getattr(request, 'user', None))
+    try:
+        response = match.func(request, *match.args, **match.kwargs)
+    finally:
+        auth.set_current_user(None)
+    if response.headers.get('Location', '').endswith('/jobs/None'):
+        del response['Location']      # a read-only what-if ran without a job (ogcapi/manager.py)
+    return response
 
 
 urlpatterns = [

@@ -357,18 +357,26 @@ def climate_run_detail(request, run_id):
     return render(request, "mainMap/partials/climate_run.html", _run_context(request, run))
 
 
+def recalculate_run(run):
+    """
+    Re-save the run: every receiver recomputes its results from today's data (not the heat model).
+    Shared by climate_run_recalculate and the staff-only OGC process (ogcapi/processes/write.py).
+    """
+    from django.utils import timezone
+
+    run.recalculated = timezone.now()
+    run.save()
+    return run
+
+
 @require_POST
 def climate_run_recalculate(request, run_id):
     """Re-save the run: every receiver recomputes its results from today's data (not the heat model)."""
-    from django.utils import timezone
-
     from weather.models import ClimateScenarioRun
 
     if not request.user.is_staff:
         return HttpResponseForbidden("Staff only.")
-    run = get_object_or_404(ClimateScenarioRun, pk=run_id)
-    run.recalculated = timezone.now()
-    run.save()
+    run = recalculate_run(get_object_or_404(ClimateScenarioRun, pk=run_id))
     response = render(request, "mainMap/partials/climate_run.html", _run_context(request, run))
     response["HX-Trigger"] = "climate-run-changed"
     return response

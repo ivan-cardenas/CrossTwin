@@ -414,19 +414,37 @@ def _season_param(params):
     return season if season in SEASONS else DEFAULT_SEASON
 
 
+def compute_indicators(level, location, year, params, default_consumption=None):
+    """
+    (data, indicators) of one unit and year for the query `params` (population,
+    climate and season what-ifs, `consumption`, `rain_mm`; any mapping with .get).
+    The one entry point of the panel views and the OGC process
+    (ogcapi/processes/indicators.py), so both return the same numbers. Writes nothing.
+    """
+    pop_scenario, pop_growth = population_params(params)
+    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, _season_param(params))
+    if data is None:
+        data = MOCK_DATA
+    try:
+        consumption = float(params.get('consumption'))
+    except (TypeError, ValueError):
+        consumption = default_consumption
+    indicators = _build_indicators(
+        data, consumption_override=consumption, rain_mm=_rain_param(params), climate_key=_climate_param(params))
+    return data, indicators
+
+
 def water_indicators(request, level, location, year):
     pop_scenario, pop_growth = population_params(request.GET)
     climate_key = _climate_param(request.GET)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, _season_param(request.GET))
-    if data is None:
-        data = MOCK_DATA
+    data, indicators = compute_indicators(level, location, year, request.GET)
 
     context = {
         'Province':   data['province'],
         'level':      level,
         'location':   location,
         'year':       year,
-        'indicators': _build_indicators(data, climate_key=climate_key),
+        'indicators': indicators,
         **_population_context(pop_scenario, pop_growth, climate_key),
     }
 
@@ -444,15 +462,7 @@ def _rain_param(params):
 
 
 def recalculate_indicators(request, level, location, year):
-    consumption = float(request.GET.get('consumption', 120))
-    rain_mm = _rain_param(request.GET)
-    pop_scenario, pop_growth = population_params(request.GET)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, _season_param(request.GET))
-    if data is None:
-        data = MOCK_DATA
-
-    indicators = _build_indicators(
-        data, consumption_override=consumption, rain_mm=rain_mm, climate_key=_climate_param(request.GET))
+    _, indicators = compute_indicators(level, location, year, request.GET, default_consumption=120.0)
 
     return render(request, 'watersupply/partials/indicators_grid.html', {'indicators': indicators})
 

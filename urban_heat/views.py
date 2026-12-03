@@ -383,25 +383,43 @@ def _build_indicators(data, weather_override=None, climate_key=climate.CURRENT,
 
 
 # ── views ─────────────────────────────────────────────────────────────
+def compute_indicators(level, location, params):
+    """
+    (data, indicators) of one unit for the query `params` (weather what-if `ta_c`, `rh_pct`,
+    `wind_ms`, `kdown_wm2`; `climate`, `heat`; `vegetation_pct`; any mapping with .get). The
+    one entry point of the panel views and the OGC process (ogcapi/processes/indicators.py).
+    Writes nothing.
+    """
+    data = _get_adminUnit_data(level, location)
+    if data is None:
+        data = MOCK_DATA
+    indicators = _build_indicators(data, weather_overrides(params), climate_param(params),
+                                   climate_heat_param(params))
+    try:
+        veg = float(params['vegetation_pct'])
+        if veg == veg and abs(veg) != float('inf'):   # finite only: NaN/inf are not valid JSON
+            indicators['vegetation_pct'] = min(max(veg, 0.0), 100.0)   # display only: the slider value
+    except (KeyError, TypeError, ValueError):
+        pass
+    return data, indicators
+
+
 def heat_indicators(request, level, location):
     """Main urban heat dashboard view.
 
     Serves the full page on normal requests, or just the panel
     partial on HTMX requests (for embedding in the main map sidebar).
     """
-    data = _get_adminUnit_data(level, location)
-    if data is None:
-        data = MOCK_DATA
-
     climate_key = climate_param(request.GET)
     climate_heat = climate_heat_param(request.GET)
+    data, indicators = compute_indicators(level, location, request.GET)
     context = {
         'adminUnit': data['adminUnit'],
         'level': level,
         'location': location,
         'climate_key': climate_key,
         'climate_heat': climate_heat,
-        'indicators': _build_indicators(data, weather_overrides(request.GET), climate_key, climate_heat),
+        'indicators': indicators,
     }
 
     if request.headers.get('HX-Request'):
@@ -416,16 +434,5 @@ def recalculate_indicators(request, level, location):
     temperature / humidity / wind / radiation were ...?" (ta_c, rh_pct,
     wind_ms, kdown_wm2). Nothing is written.
     """
-    data = _get_adminUnit_data(level, location)
-    if data is None:
-        data = MOCK_DATA
-
-    # Allow vegetation override for scenario analysis
-    veg_override = request.GET.get('vegetation_pct')
-    indicators = _build_indicators(data, weather_overrides(request.GET), climate_param(request.GET),
-                                   climate_heat_param(request.GET))
-
-    if veg_override is not None:
-        indicators['vegetation_pct'] = float(veg_override)
-
+    _, indicators = compute_indicators(level, location, request.GET)
     return render(request, 'urban_heat/partials/indicators_grid.html', {'indicators': indicators})

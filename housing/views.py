@@ -496,18 +496,37 @@ def _float_param(params, name, low, high, default):
     return min(max(value, low), high)
 
 
-def housing_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
+def compute_indicators(level, location, year, params):
+    """
+    (data, indicators) of one unit and year for the query `params` (population what-if,
+    `household_size`, `alone_pct`, `mortgage_rate`, `hpi_long_run`; any mapping with .get,
+    out-of-range values clamped, bad ones ignored). The one entry point of the panel
+    views and the OGC process (ogcapi/processes/indicators.py). Writes nothing.
+    """
+    pop_scenario, pop_growth = population_params(params)
     data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
     if data is None:
         data = MOCK_DATA
+    indicators = _build_indicators(
+        data,
+        household_size_override=_float_param(params, 'household_size', chain.SIZE_MIN, chain.SIZE_MAX, None),
+        alone_override=_float_param(params, 'alone_pct', chain.ALONE_MIN, chain.ALONE_MAX, None),
+        mortgage_rate_override=_float_param(params, 'mortgage_rate', chain.MORTGAGE_RATE_MIN, chain.MORTGAGE_RATE_MAX, None),
+        year=year,
+        hpi_long_run=_float_param(params, 'hpi_long_run', chain.HPI_LONG_RUN_MIN, chain.HPI_LONG_RUN_MAX, None))
+    return data, indicators
+
+
+def housing_indicators(request, level, location, year):
+    pop_scenario, pop_growth = population_params(request.GET)
+    data, indicators = compute_indicators(level, location, year, request.GET)
 
     context = {
         'adminUnit': data['adminUnit'],
         'level': level,
         'location': location,
         'year': year,
-        'indicators': _build_indicators(data, year=year),
+        'indicators': indicators,
         'pop_scenario': pop_scenario,
         'pop_growth': pop_growth,
         'can_fit_price_model': request.user.is_staff,
@@ -519,32 +538,8 @@ def housing_indicators(request, level, location, year):
 
 
 def recalculate_indicators(request, level, location, year):
-    household_size = request.GET.get('household_size')
-    try:
-        household_size = float(household_size) if household_size else None
-    except ValueError:
-        household_size = None
-    if household_size is not None:
-        household_size = min(max(household_size, chain.SIZE_MIN), chain.SIZE_MAX)
-
-    alone = request.GET.get('alone_pct')
-    try:
-        alone = float(alone) if alone else None
-    except ValueError:
-        alone = None
-    if alone is not None:
-        alone = min(max(alone, chain.ALONE_MIN), chain.ALONE_MAX)
-
     pop_scenario, pop_growth = population_params(request.GET)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
-    if data is None:
-        data = MOCK_DATA
-
-    indicators = _build_indicators(
-        data, household_size_override=household_size, alone_override=alone,
-        mortgage_rate_override=_float_param(request.GET, 'mortgage_rate', chain.MORTGAGE_RATE_MIN, chain.MORTGAGE_RATE_MAX, None),
-        year=year,
-        hpi_long_run=_float_param(request.GET, 'hpi_long_run', chain.HPI_LONG_RUN_MIN, chain.HPI_LONG_RUN_MAX, None))
+    _, indicators = compute_indicators(level, location, year, request.GET)
 
     return render(request, 'housing/partials/indicators_grid.html', {
         'indicators': indicators, 'level': level, 'location': location, 'year': year,
@@ -581,6 +576,28 @@ def _model_summary(model, repriced):
     }
 
 
+def price_model_fit_summary(exploratory=False):
+    """
+    Fit the hedonic model (`exploratory`: no controls, small minimum, stored but not applied), make it
+    the active fit, reprice the dwellings and return its summary. Raises price_model.PriceModelError.
+    Shared by price_model_fit and the staff-only OGC process (ogcapi/processes/write.py).
+    """
+    from .calculations import price_model
+
+    model = price_model.fit_and_store(use_controls=not exploratory, exploratory=exploratory)
+    return _model_summary(model, model.repriced)
+
+
+def price_model_reprice_summary():
+    """Reprice every dwelling with the active fit and return its summary; ValueError when no fit exists."""
+    from .models import PriceModel
+
+    model = PriceModel.active()
+    if model is None:
+        raise ValueError('No price model is fitted yet.')
+    return _model_summary(model, property_price.reprice(model=model))
+
+
 @require_POST
 def price_model_fit(request):
     """Fit the hedonic model on the newest WOZ year available, make it the active fit and reprice the dwellings (staff)."""
@@ -590,13 +607,13 @@ def price_model_fit(request):
         return JsonResponse({'error': 'Log in as a staff user to fit the price model.'}, status=403)
     exploratory = request.POST.get('mode') == 'exploratory'   # no controls, small minimum, stored but not applied
     try:
-        model = price_model.fit_and_store(use_controls=not exploratory, exploratory=exploratory)
+        summary = price_model_fit_summary(exploratory)
     except price_model.PriceModelError as exc:
         return JsonResponse({'error': str(exc)}, status=409)
     except Exception:
         logging.getLogger(__name__).exception('Price model fit failed')
         return JsonResponse({'error': 'The fit failed; see the server log.'}, status=500)
-    return JsonResponse(_model_summary(model, model.repriced))
+    return JsonResponse(summary)
 
 
 @require_POST
@@ -623,19 +640,16 @@ def price_model_refreeze(request):
 @require_POST
 def price_model_reprice(request):
     """Reprice every dwelling with the active fit, e.g. after a new WOZ year was imported (staff)."""
-    from .models import PriceModel
-
     if not request.user.is_staff:
         return JsonResponse({'error': 'Log in as a staff user to reprice the dwellings.'}, status=403)
-    model = PriceModel.active()
-    if model is None:
-        return JsonResponse({'error': 'No price model is fitted yet.'}, status=409)
     try:
-        repriced = property_price.reprice(model=model)
+        summary = price_model_reprice_summary()
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
     except Exception:
         logging.getLogger(__name__).exception('Repricing failed')
         return JsonResponse({'error': 'The repricing failed; see the server log.'}, status=500)
-    return JsonResponse(_model_summary(model, repriced))
+    return JsonResponse(summary)
 
 
 @require_POST

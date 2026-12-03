@@ -17,9 +17,9 @@ from django.contrib.gis.db import models as gis_models
 from django.core.management.base import BaseCommand
 from django.utils.text import capfirst
 
-from core.utils import VECTOR_REGISTRY
-from ogcapi import naming
-from ogcapi.config import DEFAULT_CONFIG, DEFAULT_OPENAPI, base_config
+from core.utils import RASTER_REGISTRY, VECTOR_REGISTRY
+from ogcapi import catalogue, naming
+from ogcapi.config import API_VERSION, DEFAULT_CONFIG, DEFAULT_OPENAPI, base_config
 
 CRS84 = 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
 
@@ -97,6 +97,31 @@ def feature_resource(key, model, extent):
     }
 
 
+def newest_row_date(model):
+    """ISO date of the newest ``last_updated`` of the model's rows, or None (no such field or no rows)."""
+    from django.db.models import Max
+    try:
+        model._meta.get_field('last_updated')
+    except Exception:
+        return None
+    value = model._default_manager.aggregate(m=Max('last_updated'))['m']
+    return value.date().isoformat() if hasattr(value, 'date') else (value.isoformat() if value else None)
+
+
+def catalogue_resource(path, bbox):
+    """The ``catalogue`` collection (OGC API Records) over the TinyDB file."""
+    return {
+        'type': 'collection',
+        'title': {'en': 'CrossTwin catalogue'},
+        'description': {'en': 'Records (DCAT-AP-NL) of the datasets, methods and cited sources '
+                              'published by this API.'},
+        'keywords': {'en': ['catalogue', 'DCAT-AP-NL']},
+        'extents': {'spatial': {'bbox': bbox, 'crs': CRS84}},
+        'providers': [{'type': 'record', 'name': 'TinyDBCatalogue', 'data': str(path),
+                       'id_field': 'externalId', 'title_field': 'title'}],
+    }
+
+
 class Command(BaseCommand):
     help = 'Generate ogcapi/generated/pygeoapi-config.yml and openapi.json'
 
@@ -113,6 +138,7 @@ class Command(BaseCommand):
 
         cfg = base_config()
         skipped = []
+        keys = {}
         for key in sorted(VECTOR_REGISTRY):
             model = VECTOR_REGISTRY[key]
             if is_filtered_proxy(model):
@@ -121,9 +147,18 @@ class Command(BaseCommand):
             extent = None if opts['no_extent'] else layer_extent_wgs84(model)
             cfg['resources'][naming.collection_id(key)] = feature_resource(
                 key, model, extent)
+            keys[naming.collection_id(key)] = key
 
         out_dir = Path(opts['output_dir']) if opts['output_dir'] else Path(DEFAULT_CONFIG).parent
         out = out_dir / Path(DEFAULT_CONFIG).name
+        # Job store of the async processes (ogcapi.models.Job owns the table: run migrate before this
+        # command, pygeoapi would otherwise create its own). Results are files under jobs/.
+        jobs_dir = out_dir / 'jobs'
+        jobs_dir.mkdir(parents=True, exist_ok=True)
+        cfg['server']['manager'] = {'name': 'ogcapi.manager.CrossTwinManager', 'connection': db_block(),
+                                    'output_dir': str(jobs_dir)}
+        processes = self.add_processes(cfg)
+        self.write_catalogue(cfg, keys, out_dir, with_dates=not opts['no_extent'], processes=processes)
         out.parent.mkdir(parents=True, exist_ok=True)
         with open(out, 'w', encoding='utf8') as fh:
             yaml.safe_dump(cfg, fh, sort_keys=True, allow_unicode=True,
@@ -148,3 +183,46 @@ class Command(BaseCommand):
         with open(oas_path, 'w', encoding='utf8') as fh:
             json.dump(oas, fh, sort_keys=True, indent=1)
         self.stdout.write(f'OpenAPI -> {oas_path}')
+
+    def add_processes(self, cfg):
+        """One ``type: process`` resource per ogcapi.processes.PROCESSORS entry; returns [(metadata, DAG edges)]."""
+        import importlib
+
+        from ogcapi.processes import PROCESSORS
+
+        described = []
+        for pid, dotted in sorted(PROCESSORS.items()):
+            module, _, name = dotted.rpartition('.')
+            cls = getattr(importlib.import_module(module), name)
+            assert cls.metadata_def['id'] == pid, f'{dotted} describes {cls.metadata_def["id"]}, not {pid}'
+            cfg['resources'][pid] = {'type': 'process', 'processor': {'name': dotted}}
+            described.append((cls.metadata_def, catalogue.dag_edges(*cls.documented_functions())))
+        return described
+
+    def write_catalogue(self, cfg, keys, out_dir, with_dates, processes=()):
+        """catalogue.tinydb with one Records record per dataset/raster/reference + its collection."""
+        from tinydb import TinyDB
+
+        from core.data_sources import REFERENCES
+        from importer.external_catalog import EXTERNAL_DATA_CATALOG
+        from tools.data_sources import endpoint
+
+        meta = cfg['metadata']
+        defaults = {'license': meta['license'], 'publisher': meta['provider']}
+        models = {**VECTOR_REGISTRY, **RASTER_REGISTRY}
+        records = catalogue.build_records(
+            cfg['resources'], keys, RASTER_REGISTRY, f"{cfg['server']['url']}/v{API_VERSION.split('.')[0]}", defaults,
+            EXTERNAL_DATA_CATALOG, endpoint, REFERENCES,
+            modified_of=(lambda key: newest_row_date(models[key])) if with_dates else (lambda key: None),
+            processes=processes)
+        path = out_dir / 'catalogue.tinydb'
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.unlink()
+        with TinyDB(path, sort_keys=True, indent=1) as db:
+            db.insert_multiple(records)
+        boxes = [r['extents']['spatial']['bbox'] for r in cfg['resources'].values() if 'extents' in r]
+        bbox = ([min(b[0] for b in boxes), min(b[1] for b in boxes),
+                 max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else [-180, -90, 180, 90])
+        cfg['resources'][catalogue.CATALOGUE_ID] = catalogue_resource(path, bbox)
+        self.stdout.write(f'{len(records)} catalogue records -> {path}')
