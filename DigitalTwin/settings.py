@@ -376,9 +376,9 @@ OGC_API = {
         "OGC_API_KEYWORDS", "digital twin,geospatial,Netherlands").split(",") if k.strip()],
     "PROVIDER_NAME": os.environ.get("OGC_API_PROVIDER_NAME", "CrossTwin"),
     "HOME_URL": os.environ.get("OGC_API_HOME_URL", OGC_API_BASE_URL),
-    "LICENSE_NAME": os.environ.get("OGC_API_LICENSE_NAME", "CC-BY 4.0"),
-    "LICENSE_URL": os.environ.get("OGC_API_LICENSE_URL", "https://creativecommons.org/licenses/by/4.0/"),
-    "TERMS_URL": os.environ.get("OGC_API_TERMS_URL", "https://creativecommons.org/licenses/by/4.0/"),
+    "LICENSE_NAME": os.environ.get("OGC_API_LICENSE_NAME", "CC BY-NC-SA 4.0"),
+    "LICENSE_URL": os.environ.get("OGC_API_LICENSE_URL", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
+    "TERMS_URL": os.environ.get("OGC_API_TERMS_URL", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
     "LANGUAGE": os.environ.get("OGC_API_LANGUAGE", "en-US"),
     # CORS for /ogc/ (ogcapi/urls.py): no credentials; origins "*" (open data API) or a whitelist.
     "CORS": os.environ.get("OGC_API_CORS", "true").lower() == "true",

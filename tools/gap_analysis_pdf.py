@@ -13,7 +13,7 @@ D = '-'
 checklist = [
 ('Core values (CV1-CV10)', [
 ('CV1','Purpose-driven, for common good',P,'README and DPSIR framing give a scope.','No explicit common-good purpose statement.'),
-('CV2','Actively open and transparent',P,'docs/DATA_SOURCES.md lists 87 datasets; calculations and model stamps documented. Data and calculations are now published through OGC API with a licence field (CC-BY 4.0, configurable).','Code licence is CC BY-NC-SA, which forbids commercial use and is not open in Geonovum\'s sense.'),
+('CV2','Actively open and transparent',P,'docs/DATA_SOURCES.md lists 87 datasets; calculations and model stamps documented. Data and calculations are now published through OGC API with a licence field (CC BY-NC-SA 4.0, configurable).','Code licence is CC BY-NC-SA, which forbids commercial use and is not open in Geonovum\'s sense.'),
 ('CV3','Fair, qualitative, and inclusive',P,'Importer stores source, measurement_method and method stamps; equations documented in functions_and_equations.tex.','No agreed quality levels, no periodic bias checks, no inclusivity review.'),
 ('CV4','Robust and secure',P,'Django login, staff gating of write actions, CSRF. OGC write processes are staff-only with CSRF enforced (401/403 as OGC exceptions).','No independent security review, no availability plan; read APIs are anonymous.'),
 ('CV5','People at the centre, human in the loop',P,'What-ifs never write; staff-only actions are gated; write jobs record who submitted them.','No independent trusted third party supervising compliance.'),
@@ -106,7 +106,7 @@ stack = [
 ('NLDT reference implementations','Node.js with Express (Cook, CookBook), Bruno API collections, ReSpec documents; informational, not required of other twins'),
 ('Environment','uv.lock pinned dependencies; no Dockerfile, no CI workflow, Windows .bat setup scripts'),
 ('Background jobs','In-process threads: core/background.py and the OGC API job manager (jobs table, ogcapi/manager.py); no queue'),
-('Licence','CC BY-NC-SA 4.0 for the code; Mapbox GL JS proprietary; OGC API metadata licence configurable (default CC-BY 4.0)'),
+('Licence','CC BY-NC-SA 4.0 for the code; Mapbox GL JS proprietary; OGC API metadata licence configurable (default CC BY-NC-SA 4.0)'),
 ]
 
 steps = [
