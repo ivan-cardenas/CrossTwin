@@ -185,6 +185,7 @@ def _screening_rows(model):
 
 # What the card shows per control: label, the step the effect is quoted for and its unit (the fit's scale of the control).
 CONTROL_STEPS = {
+    'buildingAge': ('Building age (scenario year - construction year)', 10.0, '+10 years older'),
     'constructionYear': ('Construction year', 10.0, '+10 years'),
     'energyLabel': ('Energy label', 1.0, 'one label step better'),
     'apartmentShare': ('Share of apartments in the area', 0.1, '+10 percentage points'),
@@ -269,7 +270,8 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
 
     The House Price Index chart shows chain.HPI_WINDOW_YEARS years centred on the scenario `year` (the map's
     year; the card's year slider sets it). The modelled prices follow the same index: stored price x
-    chain.hpi_price_factor(curve, year, WOZ year of the active fit), DAG edge House_Price_Index -> Property.
+    chain.hpi_price_factor(curve, year, WOZ year of the active fit), DAG edge House_Price_Index -> Property, and
+    chain.age_price_factor (the buildings are older in `year`: the fit's building-age control).
 
     `mortgage_rate_override` (% per year, the slider; it starts at the historical rate of the year) only changes
     the monthly payment, recomputed as an annuity on the average recorded loan (chain.annuity_payment).
@@ -355,7 +357,9 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     modelled_summary = (data.get('modelled_price') or {}).get('summary') or {}
     fit = (data.get('modelled_price') or {}).get('model')
     hpi_factor = chain.hpi_price_factor(curve, year, fit.wozYear) if (curve and fit and year) else 1.0
-    modelled = _modelled_price_indicators(data.get('modelled_price') or {}, hpi_factor)
+    # buildings are older in the scenario year than in the fit's WOZ year (the age control of the fit)
+    age_factor = chain.age_price_factor(getattr(fit, 'predictor', None) or {}, year, fit.wozYear) if (fit and year) else 1.0
+    modelled = _modelled_price_indicators(data.get('modelled_price') or {}, hpi_factor * age_factor)
 
     return {
         **modelled,

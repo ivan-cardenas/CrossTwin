@@ -175,7 +175,7 @@ def synthetic(n=10, seed=1, noise=0.02, form="linear", spatial=0.0, cities=True,
                 "id": f"{i}-{j}", "city": (i // 4) * 2 + j // 4 if cities else 1,
                 "terms": terms, "weight": 100 + int(rng.integers(0, 50)),
                 "x": i * 100 + 50, "y": j * 100 + 50, "geom": box(i * 100, j * 100, i * 100 + 100, j * 100 + 100),
-                "constructionYear": year, "apartmentShare": share, "energyLabel": label, "ses": ses, "distCentre_km": dist,
+                "buildingAge": 2024 - year, "apartmentShare": share, "energyLabel": label, "ses": ses, "distCentre_km": dist,
                 "lnPrice": 8 + b_super * transform(supermarket) + b_station * transform(station) - 0.002 * (year - 1950)
                            + 0.1 * ses + field[i, j] + rng.normal(0, noise)})
     return rows
@@ -705,6 +705,27 @@ class PriceModelEndpointTests(TestCase):
         self.assertEqual(sorted(PriceModel.active().betas), sorted([SUPERMARKET, STATION]))
 
 
+class BuildingAgeTests(SimpleTestCase):
+    PRED = {"controls": {"buildingAge": -0.004}}
+
+    def test_age_is_the_year_minus_the_construction_year(self):
+        self.assertEqual(chain.building_age(1970, 2026), 56)
+        self.assertIsNone(chain.building_age(None, 2026))
+
+    def test_scenario_factor_ages_every_building_by_the_years_since_the_fit(self):
+        self.assertAlmostEqual(chain.age_price_factor(self.PRED, 2034, 2024), math.exp(-0.04))
+        self.assertEqual(chain.age_price_factor(self.PRED, 2024, 2024), 1.0)
+        self.assertEqual(chain.age_price_factor({"controls": {}}, 2034, 2024), 1.0)
+        self.assertEqual(chain.age_price_factor(self.PRED, None, 2024), 1.0)
+
+    def test_factor_matches_repricing_at_the_scenario_year(self):
+        pred = {"form": "linear", "intercept": 7.0, "terms": {SUPERMARKET: 0.004}, "cities": {}, "smearing": 1.0,
+                "controls": {"buildingAge": -0.004}, "control_means": {"buildingAge": 50.0}}
+        at = lambda year: chain.modelled_price_per_sqm(
+            pred, {SUPERMARKET: 60.0}, {"buildingAge": chain.building_age(1970, year)}, None)
+        self.assertAlmostEqual(at(2024) * chain.age_price_factor(pred, 2040, 2024), at(2040))
+
+
 class ModelInputTests(TestCase):
     def test_building_controls_of_a_postcode_area(self):
         city = make_city(id=503, cityName="Delft")
@@ -849,7 +870,7 @@ class PostcodeFitTests(TestCase):
         self.assertEqual(len(row["terms"]), len(chain.candidate_terms()))
         self.assertAlmostEqual(row["apartmentShare"], 0.5)
         self.assertAlmostEqual(row["rentalShare"], 0.4)
-        self.assertEqual(row["constructionYear"], 1970)
+        self.assertEqual(row["buildingAge"], 2023 - 1970)       # age in the WOZ year of the fit
         self.assertEqual(row["energyLabel"], price_model.ENERGY_ORDINAL["C"])
         self.assertEqual(row["ses"], 0.4)
         far = next(r for r in rows if r["id"] == "7511AB")

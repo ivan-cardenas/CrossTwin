@@ -65,19 +65,23 @@ def dwelling_inputs(dwellings):
     return [(pk, building, by_code[normalise(pc)], (x, y)) for pk, building, pc, x, y in dwellings if normalise(pc) in by_code]
 
 
-def dwelling_controls(inputs, point, building, centres, ses):
+def dwelling_controls(inputs, point, building, centres, ses, ref_year=None):
     """
     {control: value or None} of one dwelling. `inputs` is its PC6 row, `point` its (x, y), `building` the
     (constructionYear, energyLabel) of its building, `centres` {city: (x, y)} and `ses` {neighborhood: status}.
-    A value the data lacks is None; chain.log_price then uses the fit's mean of the control.
+    `ref_year` is the year the building's age is measured at (the fit's WOZ year for the stored price):
+    buildingAge = ref_year - constructionYear. A value the data lacks is None; chain.log_price then uses the
+    fit's mean of the control.
     """
     from .price_model import CONSTRUCTION_YEAR_RANGE, ENERGY_ORDINAL
 
     year, label = building
     lo, hi = CONSTRUCTION_YEAR_RANGE
+    year = year if year is not None and lo <= year <= hi else None
     centre = centres.get(inputs["city"])
     return {
-        "constructionYear": year if year is not None and lo <= year <= hi else None,
+        "constructionYear": year,                               # fits made before the age control
+        chain.BUILDING_AGE: chain.building_age(year, ref_year),
         "energyLabel": ENERGY_ORDINAL.get(label),
         "apartmentShare": inputs["apartmentShare"], "rentalShare": inputs["rentalShare"],
         "ses": ses.get(inputs["neighborhood"]),
@@ -153,7 +157,8 @@ def reprice(building_ids=None, model=None):
         values = building_terms(chunk, prediction["terms"])
         updates = []
         for pk, building_id, data, point in priced:
-            controls = dwelling_controls(data, point, attrs.get(building_id, (None, None)), centres, ses)
+            controls = dwelling_controls(data, point, attrs.get(building_id, (None, None)), centres, ses,
+                                         ref_year=model.wozYear)
             price = chain.modelled_price_per_sqm(prediction, values.get(building_id, {}), controls, data["city"])
             if price is None:
                 continue

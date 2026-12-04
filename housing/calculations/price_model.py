@@ -65,7 +65,7 @@ MIN_AREA_COVERAGE = 0.8              # an area is fitted only when the dwellings
 CONSTRUCTION_YEAR_RANGE = (1600, 2100)   # BAG holds placeholders (e.g. 1005): outside this range the year is ignored
 # Energy label as an ordinal, G = 1 ... A+++ = 10 (the label choices of Energy.EnergyEfficiencyLabels, A++++ added by RVO)
 ENERGY_ORDINAL = {"G": 1, "F": 2, "E": 3, "D": 4, "C": 5, "B": 6, "A": 7, "A+": 8, "A++": 9, "A+++": 10, "A++++": 11}
-CONTROLS = ("constructionYear", "apartmentShare", "rentalShare", "energyLabel", "ses", "distCentre_km")
+CONTROLS = ("buildingAge", "apartmentShare", "rentalShare", "energyLabel", "ses", "distCentre_km")
 
 MORAN_PERMUTATIONS = 999
 MORAN_SEED = 20261126                # stored with every fit
@@ -629,6 +629,7 @@ def build_rows(year):
         if r.city_id not in centres or not r.dwellings:
             continue
         centroid = r.geom.centroid
+        built = controls.get(r.postcode6, {})
         rows.append({
             "id": r.postcode6, "city": r.city_id, "cluster": r.neighborhood_id or r.postcode4, "lnPrice": math.log(r.woz_per_sqm),
             "terms": r.baselineCategories, "weight": r.dwellings,
@@ -637,7 +638,8 @@ def build_rows(year):
             "apartmentShare": None if r.multiFamilyShare_pct is None else r.multiFamilyShare_pct / 100.0,
             "rentalShare": None if r.rentalShare_pct is None else r.rentalShare_pct / 100.0,
             "distCentre_km": centroid.distance(centres[r.city_id]) / 1000.0,
-            **controls.get(r.postcode6, {}),
+            "energyLabel": built.get("energyLabel"),
+            "buildingAge": chain.building_age(built.get("constructionYear"), year),   # age in the WOZ year of the fit
         })
     return rows, price_rows, excluded
 

@@ -650,6 +650,33 @@ def access_transform(score, form):
     raise ValueError(f"unknown functional form {form!r}")
 
 
+BUILDING_AGE = "buildingAge"   # control: year of the price - construction year (years)
+
+
+def building_age(construction_year, year):
+    """Age of a building in `year`: year - construction year (years); None without a construction year or a year."""
+    if construction_year is None or year is None:
+        return None
+    return year - construction_year
+
+
+def age_price_factor(prediction, year, base_year):
+    """
+    Factor on a modelled price per m2 for the scenario `year`: every building is (year - base_year) years older than
+    when the fit was calibrated (`base_year` = its WOZ year), so ln(price) moves by gamma_age x (year - base_year).
+        price_year = price_stored x exp(gamma_age x (year - base_year))
+    1.0 when the fit has no building-age control or a year is missing.
+
+    DAG edge: Building -> Property (dashboard path; the stored price stays at the fit's WOZ year)
+    """
+    import math
+
+    gamma = (prediction.get("controls") or {}).get(BUILDING_AGE)
+    if gamma is None or year is None or base_year is None:
+        return 1.0
+    return math.exp(gamma * (year - base_year))
+
+
 def log_price(prediction, access, controls, city, form=None):
     """
     ln of the modelled price before smearing: a + SUM beta T(A) + SUM gamma z + mu_c, from `prediction`
