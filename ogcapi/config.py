@@ -46,6 +46,8 @@ def base_config(base_url=None):
             'language': lang,
             'cors': cfg['CORS'],
             'pretty_print': False,
+            # CrossTwin chrome for the HTML views (overrides pygeoapi's _base.html only)
+            'templates': {'path': str(Path(__file__).resolve().parent / 'templates')},
             'limits': {'default_items': cfg['DEFAULT_ITEMS'],
                        'max_items': cfg['MAX_ITEMS']},
             'map': {'url': cfg['MAP_TILES_URL'],

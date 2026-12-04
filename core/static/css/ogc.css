@@ -1,0 +1,95 @@
+/* Re-skins pygeoapi's HTML pages (/ogc/v1/*?f=html) with the CrossTwin theme.
+   Loaded after bootstrap + pygeoapi's default.css, on top of theme.css tokens.
+   Colours come from theme.css variables only. */
+
+html, body.ogc-page {
+    background: var(--bg-0);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: var(--fs-body);
+}
+.ogc-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.ogc-main { flex: 1; padding: 1.5rem 0 2rem; }
+.ogc-container { width: 100%; max-width: 1400px; margin: 0 auto; padding: 0 1.25rem; }
+
+/* Header / footer chrome (same classes as Templates/base.html) */
+.ogc-bar { max-width: 1536px; margin: 0 auto; padding: 0.75rem 1.25rem;
+           display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ogc-brand { display: flex; align-items: center; gap: 0.75rem; }
+.ogc-bar__right { display: flex; align-items: center; gap: 0.5rem; }
+.app-header { position: sticky; top: 0; z-index: 50; }
+.ogc-footer { max-width: 1536px; margin: 0 auto; width: 100%; padding: 0.5rem 1.25rem;
+              display: flex; justify-content: space-between; font-size: 10px; }
+.ogc-footer a { color: inherit; }
+.ct-text-tertiary { color: var(--text-tertiary); }
+.ct-text-dim { color: var(--text-dim); }
+@media (max-width: 767px) { .app-nav, .brand-sub, .header-badge { display: none; } }
+
+/* Breadcrumbs */
+.crumbs { background: var(--bg-1); border-bottom: 1px solid var(--border); padding: 0.5rem 0;
+          font-family: var(--font-mono); font-size: var(--fs-label);
+          letter-spacing: var(--tracking-label); text-transform: uppercase; }
+.ogc-crumbs { display: flex; justify-content: space-between; gap: 1rem; }
+.crumbs a { color: var(--text-secondary); text-decoration: none; }
+.crumbs a:hover { color: var(--accent); }
+.ogc-formats a + a { margin-left: 0.75rem; }
+
+/* Typography */
+.ogc-main h1, .ogc-main h2, .ogc-main h3, .ogc-main h4 {
+    font-family: var(--font-display); color: var(--text-primary);
+    text-transform: uppercase; letter-spacing: 0.02em; font-weight: 600; }
+.ogc-main h1 { font-size: 2.2rem; }
+.ogc-main h2 { font-size: 1.5rem; margin-top: 1.5rem; }
+.ogc-main h3 { font-size: 1.2rem; }
+.ogc-main p, .ogc-main li, .ogc-main dd, .ogc-main dt { color: var(--text-secondary); }
+.ogc-main a { color: var(--accent); text-decoration: none; }
+.ogc-main a:hover { color: var(--accent-strong); text-decoration: underline; }
+.ogc-main code, .ogc-main pre { font-family: var(--font-mono); font-size: var(--fs-small);
+    color: var(--text-primary); background: var(--bg-deep); border-radius: var(--r-sm); }
+.ogc-main pre { padding: 0.75rem; border: 1px solid var(--border); }
+.ogc-main hr { border-color: var(--border); opacity: 1; }
+
+/* Tables */
+.ogc-main .table, .ogc-main table {
+    --bs-table-bg: transparent; --bs-table-color: var(--text-secondary);
+    --bs-table-striped-bg: var(--surface); --bs-table-striped-color: var(--text-secondary);
+    --bs-table-hover-bg: var(--surface-hover); --bs-table-hover-color: var(--text-primary);
+    --bs-table-border-color: var(--border);
+    color: var(--text-secondary); border-color: var(--border); font-size: var(--fs-small); }
+.ogc-main th { font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 500;
+    letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary); }
+.ogc-main .table > :not(caption) > * > * { background-color: var(--bs-table-bg); color: inherit;
+    border-bottom-color: var(--border); }
+.ogc-main .table-striped > tbody > tr:nth-of-type(odd) > * { background-color: var(--surface); }
+
+/* Buttons, badges, forms, cards, alerts */
+.ogc-main .btn { font-family: var(--font-mono); font-size: var(--fs-label); text-transform: uppercase;
+    letter-spacing: var(--tracking-label); border-radius: var(--r-pill); }
+.ogc-main .btn-primary, .ogc-main .btn-success { background: var(--accent); border-color: var(--accent);
+    color: var(--on-accent); }
+.ogc-main .btn-primary:hover, .ogc-main .btn-success:hover { background: var(--accent-strong);
+    border-color: var(--accent-strong); color: var(--on-accent); }
+.ogc-main .btn-secondary, .ogc-main .btn-outline-secondary, .ogc-main .btn-light { background: transparent;
+    border: 1px solid var(--border); color: var(--text-secondary); }
+.ogc-main .btn-secondary:hover, .ogc-main .btn-outline-secondary:hover, .ogc-main .btn-light:hover {
+    border-color: var(--accent); color: var(--text-primary); background: transparent; }
+.ogc-main .badge { font-family: var(--font-mono); border-radius: var(--r-pill); }
+.ogc-main .form-control, .ogc-main .form-select, .ogc-main input, .ogc-main select, .ogc-main textarea {
+    background: var(--bg-deep); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: var(--r-sm); }
+.ogc-main .form-control:focus, .ogc-main .form-select:focus, .ogc-main input:focus {
+    border-color: var(--border-focus); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.2);
+    background: var(--bg-deep); color: var(--text-primary); }
+.ogc-main .card, .ogc-main .list-group-item, .ogc-main .accordion-item {
+    background: var(--bg-1); color: var(--text-secondary); border: 1px solid var(--border);
+    border-radius: var(--r-card); }
+.ogc-main .alert { background: var(--surface-strong); border: 1px solid var(--border);
+    color: var(--text-secondary); border-radius: var(--r-card); }
+.ogc-main .breadcrumb, .ogc-main .pagination .page-link { background: var(--bg-1); color: var(--accent);
+    border-color: var(--border); }
+.ogc-main .text-muted { color: var(--text-tertiary) !important; }
+.ogc-main .bg-light, .ogc-main .bg-white { background: var(--bg-1) !important; }
+
+/* Embedded Leaflet / OpenLayers maps keep their own tiles; just frame them */
+.ogc-main #items-map, .ogc-main #collection-map, .ogc-main #map, .ogc-main .leaflet-container {
+    border: 1px solid var(--border); border-radius: var(--r-card); }
