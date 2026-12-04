@@ -2,7 +2,7 @@
 // ConsoleFeed.js — the server's console lines under the map loader
 //
 // While the page waits on the Django server (any fetch() or HTMX request),
-// it polls /api/console/ (core/console.py: the server's print() lines and
+// it polls /map/console/ (core/console.py: the server's print() lines and
 // project log records) and shows the newest lines under #map-loader, so the
 // user can follow an import, a COG export or an analysis run. Requests that
 // print nothing show nothing. TiTiler tiles are not requests of this page
@@ -12,7 +12,7 @@
 (function () {
   'use strict';
 
-  const FEED_URL = '/api/console/';
+  const FEED_URL = '/map/console/';
   const POLL_MS = 700;          // while a request is running
   const TAIL_MS = 1500;         // keep polling this long after the last one ends
   const LINGER_MS = 4000;       // keep the lines visible this long afterwards

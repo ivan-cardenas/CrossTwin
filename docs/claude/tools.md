@@ -26,7 +26,7 @@ uv run python manage.py fill_tree_heights --city Enschede
 uv run python manage.py db_stats
 
 # Profile GET requests (run 1 = cold process, run 2 = warm); --save x.prof for snakeviz
-uv run python tools/profile_requests.py "/api/admin-unit/?lng=6.895&lat=52.219" --runs 2
+uv run python tools/profile_requests.py "/map/admin-unit/?lng=6.895&lat=52.219" --runs 2
 
 # docs/DATA_SOURCES.md: every importer dataset (importer/external_catalog.py) + other sources and cited rules
 # (core/data_sources.py); core/tests/test_data_sources.py fails when it is out of date

@@ -419,11 +419,11 @@ uv run python manage.py export_cogs
 | Path | Purpose |
 |---|---|
 | `/` | Main map view |
-| `/api/layers/` | Layer catalog JSON — `?app_labels=administrative,builtup` restricts which apps are queried |
-| `/api/layers/<app>/<model>/geojson/` | GeoJSON for a vector model — optional `?bbox=minLng,minLat,maxLng,maxLat` (WGS84) and `?zoom=z` |
-| `/api/layers/<app>/<model>/bounds/` | Bounding box as WGS84 `[[west, south], [east, north]]` |
-| `/api/raster/<app>/<model>/tiles/` | TiTiler tile URL for a raster model |
-| `/api/raster/<app>/<model>/info/` | Raster metadata |
+| `/map/layers/` | Layer catalog JSON — `?app_labels=administrative,builtup` restricts which apps are queried |
+| `/map/layers/<app>/<model>/geojson/` | GeoJSON for a vector model — optional `?bbox=minLng,minLat,maxLng,maxLat` (WGS84) and `?zoom=z` |
+| `/map/layers/<app>/<model>/bounds/` | Bounding box as WGS84 `[[west, south], [east, north]]` |
+| `/map/raster/<app>/<model>/tiles/` | TiTiler tile URL for a raster model |
+| `/map/raster/<app>/<model>/info/` | Raster metadata |
 | `/importer/` | File upload import |
 | `/importer/external/` | External catalog import |
 | `/watersupply/` | Water supply dashboard |
@@ -483,7 +483,7 @@ Always pass `--keepdb`: without it Django drops the test database the runner pre
 | TiTiler crashes at start: `CRSError: The EPSG code is unknown. PROJ: proj_create_from_database: …PostgreSQL\18\share\contrib\postgis-3.6\proj\proj.db contains DATABASE.LAYOUT.VERSION.MINOR = 2 whereas a number >= 5 is expected` | The PostGIS bundle set a machine-wide `PROJ_LIB`/`PROJ_DATA` pointing to its older `proj.db`, which overrides the PROJ data bundled with rasterio. `tiler.py` now unsets both before importing rasterio (pull the latest). If it still happens in another process, check `echo $env:PROJ_LIB; echo $env:PROJ_DATA` and remove the variables (System Properties → Environment Variables), then open a new terminal |
 | Import fails despite a valid file | File encoding (UTF-8), geometry validity (`ST_IsValid`), SRID, required field mappings |
 | Mapbox map is blank | `MAPBOX_ACCESS_TOKEN` set/valid; browser console + network tab for failed requests |
-| Imported layer missing from map | Model's app is in `allowed_apps` (`core/utils.py`) and `INSTALLED_APPS`; `/api/layers/<app>/<model>/geojson/` returns valid GeoJSON |
+| Imported layer missing from map | Model's app is in `allowed_apps` (`core/utils.py`) and `INSTALLED_APPS`; `/map/layers/<app>/<model>/geojson/` returns valid GeoJSON |
 | Map shows old data after a direct DB edit | Rows changed outside Django (SQL, `psql`) don't invalidate the GeoJSON cache — restart the server, or wait for the 2-minute expiry |
 | Large layer shows only part of the city | Expected: layers with ≥ 5 000 features load by viewport; pan or zoom out to load more |
 | Tests fail with `type "geometry" does not exist` | Rerun with `--keepdb` |

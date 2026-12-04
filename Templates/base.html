@@ -114,6 +114,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 <nav class="app-nav hidden md:flex" aria-label="Primary">
                     <a href="{% url 'map:map' %}" {% if request.resolver_match.url_name == 'map' %}aria-current="page"{% endif %}>Map</a>
                     <a href="{% url 'map:landing' %}" {% if request.resolver_match.url_name == 'landing' %}aria-current="page"{% endif %}>About</a>
+                    <a href="/ogc/v1/processes?f=html" title="Calculations you can run through the OGC API (Processes)">Processes</a>
+                    <a href="/ogc/v1/?f=html" title="OGC API landing page: collections, catalogue, processes, OpenAPI">Data API</a>
                 </nav>
 
                 <!-- Right side -->

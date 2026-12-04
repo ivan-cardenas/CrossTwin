@@ -1,9 +1,9 @@
 """
 Profile requests the way the browser makes them, and show where the time goes.
 
-    python tools/profile_requests.py "/api/admin-unit/?lng=6.895&lat=52.219"
+    python tools/profile_requests.py "/map/admin-unit/?lng=6.895&lat=52.219"
     python tools/profile_requests.py "/watersupply/indicators/neighborhood/City/2025/" --runs 3
-    python tools/profile_requests.py "/api/layers/" --save layers.prof     # open with snakeviz
+    python tools/profile_requests.py "/map/layers/" --save layers.prof     # open with snakeviz
 
 Each URL runs --runs times in one fresh process: run 1 includes the one-off
 startup costs (imports, caches), later runs show the steady state.
@@ -41,7 +41,7 @@ from django.test import Client  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("urls", nargs="+", help="paths to GET, e.g. /api/layers/")
+    parser.add_argument("urls", nargs="+", help="paths to GET, e.g. /map/layers/")
     parser.add_argument("--runs", type=int, default=2, help="requests per URL in the same process (default 2)")
     parser.add_argument("--top", type=int, default=20, help="rows per table (default 20)")
     parser.add_argument("--save", help="write the first run's profile to this file (for snakeviz)")

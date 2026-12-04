@@ -142,7 +142,7 @@
       }
       const key = btn.dataset.addAmenity;
       const token = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '';
-      fetch('/api/settings/editable/', {
+      fetch('/map/settings/editable/', {
         method: 'POST', body: new URLSearchParams({ key, enabled: 'on' }),
         headers: { 'X-CSRFToken': decodeURIComponent(token) },
       })

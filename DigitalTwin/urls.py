@@ -1,5 +1,3 @@
-from django.conf.urls import include
-
 """
 URL configuration for DigitalTwin project.
 
@@ -18,7 +16,7 @@ Including another URLconf
 """
 
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -32,7 +30,7 @@ urlpatterns = [
     path("weather/", include("weather.urls")),
     path("importer/", include("importer.urls")),
     # OGC API (pygeoapi, lazy-loaded): /ogc/v1/...
-    path("ogc/", include('ogcapi.urls')),
+    path("ogc/", include("ogcapi.urls")),
     path("", include("mainMap.urls")),
-    path("api/", include('core.urls')),
+    path("map/", include("core.urls")),
 ]

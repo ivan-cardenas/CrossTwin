@@ -1,5 +1,7 @@
 <!-- Moved verbatim from .claude/CLAUDE.md on 2026-11-23. CLAUDE.md points here. -->
 
+> The `/map/*` routes (renamed from `/api/*`) are the map frontend's own endpoints, not a public API. The public, OpenAPI-described API is `/ogc/v1/` (see [ogc-api.md](ogc-api.md)).
+
 # API routes
 
 | Path | Purpose |
@@ -7,16 +9,16 @@
 | `/` | Main map view |
 | `/welcome/` | Landing page (static, no queries) |
 | `/ogc/v1/...` | OGC API (pygeoapi): Features, Records catalogue, Processes + jobs (writes staff only), vector Tiles. See [ogc-api.md](ogc-api.md) |
-| `/api/layers/` | Layer catalog JSON |
-| `/api/layers/<app>/<model>/geojson/` | GeoJSON for vector model (`?bbox=` WGS84, `?zoom=`; cached) |
-| `/api/layers/<app>/<model>/bounds/` | Bounding box extent in WGS84 |
-| `/api/layers/builtup/Building/mask/` | 50 m cells holding stored buildings (WGS84 GeoJSON; the map's clip mask; cached) |
-| `/api/layers/<app>/<model>/features/new/`, `.../features/<pk>/`, `.../features/<pk>/delete/` | Map editing form / delete (staff, layers switched on in Map settings only) |
-| `/api/settings/`, `/api/settings/editable/`, `/api/settings/style/` | Map settings panel: editable layers on/off, style form (`?target=vector:<key>|raster:<style key>`; POST saves, `action=reset` deletes) (staff) |
+| `/map/layers/` | Layer catalog JSON |
+| `/map/layers/<app>/<model>/geojson/` | GeoJSON for vector model (`?bbox=` WGS84, `?zoom=`; cached) |
+| `/map/layers/<app>/<model>/bounds/` | Bounding box extent in WGS84 |
+| `/map/layers/builtup/Building/mask/` | 50 m cells holding stored buildings (WGS84 GeoJSON; the map's clip mask; cached) |
+| `/map/layers/<app>/<model>/features/new/`, `.../features/<pk>/`, `.../features/<pk>/delete/` | Map editing form / delete (staff, layers switched on in Map settings only) |
+| `/map/settings/`, `/map/settings/editable/`, `/map/settings/style/` | Map settings panel: editable layers on/off, style form (`?target=vector:<key>|raster:<style key>`; POST saves, `action=reset` deletes) (staff) |
 | `/accounts/login/`, `/accounts/logout/` | Header login / logout (POST) |
-| `/api/editing/backup/` (+ `restore/`, `discard/`) | What-if backup bar: status, create, restore, discard (staff) |
-| `/api/raster/<app>/<model>/tiles/` | TiTiler tile URL for raster |
-| `/api/raster/<app>/<model>/info/` | Raster metadata |
+| `/map/editing/backup/` (+ `restore/`, `discard/`) | What-if backup bar: status, create, restore, discard (staff) |
+| `/map/raster/<app>/<model>/tiles/` | TiTiler tile URL for raster |
+| `/map/raster/<app>/<model>/info/` | Raster metadata |
 | `/importer/` | File upload import |
 | `/watersupply/` | Water supply indicators dashboard |
 | `/urban_heat/` | Urban heat views |
@@ -24,12 +26,12 @@
 | `/urban_heat/solweig/info/`, `.../met/`, `.../calculate/`, `.../runs/<id>/`, `.../stale/` | Map Thermal Comfort tool: inputs + sun for `?bbox=&datetime=`; KNMI/ERA5 met prefill; start a background SOLWEIG run (POST, staff); run status + layers; results made stale by building edits |
 | `/physicalEnv/dsm/edited/status/` | Whether map edits are still being written into the edited DSM COG (`{"busy": bool}`) |
 | `/physicalEnv/svf/info/`, `/physicalEnv/svf/calculate/` | Map SVF tool: DSM, grid and existing SVF for `?bbox=`; compute + store SVF for the view (POST, staff) |
-| `/api/climate/runs/` (GET list, POST create), `.../<id>/`, `.../<id>/recalculate/`, `.../<id>/heat/`, `.../<id>/delete/` | Stored climate scenario runs (POST staff) |
-| `/api/climate/effects/` | Scenarios panel: water + heat indicators, current (2025) vs the scenario (`?climate=&heat=&level=&location=&pop_scenario=&pop_growth=`) |
+| `/map/climate/runs/` (GET list, POST create), `.../<id>/`, `.../<id>/recalculate/`, `.../<id>/heat/`, `.../<id>/delete/` | Stored climate scenario runs (POST staff) |
+| `/map/climate/effects/` | Scenarios panel: water + heat indicators, current (2025) vs the scenario (`?climate=&heat=&level=&location=&pop_scenario=&pop_growth=`) |
 | `/weather/live/` | Map weather pill: current weather at `?lat=&lng=` (Open-Meteo, cached per ~2 km cell) |
 | `/watersupply/unserved/` | Homes no pipe reaches, as WGS84 GeoJSON points (`?bbox=`) |
 | `/housing/` | Housing indicators dashboard |
-| `/housing/price-model/fit/`, `/housing/price-model/reprice/`, `/housing/price-model/refreeze/` | Modelled price (staff, POST): fit the hedonic model (per amenity category, PC6 postcode areas) on the newest WOZ year available, make it the active fit and reprice the dwellings; reprice with the active fit (e.g. after a new WOZ year). `refreeze` freezes the accessibility baselines of every PC6 area again (after the accessibility was recomputed with other settings; fit afterwards). New amenities are added with the card's *Add amenity* button, which uses the map editor (`/api/layers/builtup/Facility/features/new/`) |
+| `/housing/price-model/fit/`, `/housing/price-model/reprice/`, `/housing/price-model/refreeze/` | Modelled price (staff, POST): fit the hedonic model (per amenity category, PC6 postcode areas) on the newest WOZ year available, make it the active fit and reprice the dwellings; reprice with the active fit (e.g. after a new WOZ year). `refreeze` freezes the accessibility baselines of every PC6 area again (after the accessibility was recomputed with other settings; fit afterwards). New amenities are added with the card's *Add amenity* button, which uses the map editor (`/map/layers/builtup/Facility/features/new/`) |
 | `/builtup/` | Built-up fabric indicators dashboard |
 | `/builtup/degurba/info/`, `/builtup/degurba/calculate/` | Map Degree of Urbanisation card: stored grid status; rebuild for the current population year (POST, staff) |
 | `/builtup/accessibility/info/`, `/builtup/accessibility/calculate/` | Map Network Accessibility card: stored network and scores per mode; recompute every building (POST, staff; 409 without a stored network) |

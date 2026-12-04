@@ -111,7 +111,7 @@
     setStatus('Loading…');
     try {
       const resp = await fetch(
-        `/api/raster/${app_label}/${model_name}/blocks/?${idParam}size=${sizeCells()}&bbox=${bbox}`,
+        `/map/raster/${app_label}/${model_name}/blocks/?${idParam}size=${sizeCells()}&bbox=${bbox}`,
         { signal: abort.signal });
       const body = await resp.json();
       if (!resp.ok) throw new Error(body.error || resp.statusText);

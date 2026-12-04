@@ -15,7 +15,7 @@ let adminUnitTimeout;
 // Configuration (set from Django template via initializeUrbanTwinMap)
 let CONFIG = {
   mapboxToken: '{{ mapbox_access_token }}',
-  layersApiUrl: '/api/layers/',
+  layersApiUrl: '/map/layers/',
   initialCenter: [6.895, 52.219],
   initialZoom: 16,
   initialPitch: 60,
@@ -194,7 +194,7 @@ const HIDES_3D_BUILDINGS_KEYS = new Set(['physicalEnv.DSM']);
 // stored ones are drawn there instead, loaded by viewport from this zoom on.
 // Below it neither is shown, so the clip starts at the same zoom.
 const DB_BUILDINGS_KEY = 'builtup.Building';
-const DB_BUILDINGS_MASK_URL = '/api/layers/builtup/Building/mask/';
+const DB_BUILDINGS_MASK_URL = '/map/layers/builtup/Building/mask/';
 const DB_BUILDINGS_MIN_ZOOM = 14;
 // The basemap's own 3D buildings ('3d-buildings', Map_init.js::add3DBuildings)
 // are drawn as faint grey context, so the stored buildings stand out.

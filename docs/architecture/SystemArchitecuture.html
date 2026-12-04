@@ -750,7 +750,7 @@
     <div class="node-inner">
       <span class="node-icon">🌐</span>
       <div class="node-title">Django REST API</div>
-      <div class="node-desc">/api/layers/ → tile URLs<br>/api/operations/run/<br>/api/datasets/upload/<br>/api/point/{lng},{lat}/</div>
+      <div class="node-desc">/map/layers/ → tile URLs<br>/api/operations/run/<br>/api/datasets/upload/<br>/api/point/{lng},{lat}/</div>
       <span class="node-tag">DRF Endpoints</span>
     </div>
   </div>
@@ -790,7 +790,7 @@
     <div class="code-inner">
       <div class="code-header">
         <div class="code-dot"></div><div class="code-dot"></div><div class="code-dot"></div>
-        <span class="code-filename">GET /api/layers/ → JSON response</span>
+        <span class="code-filename">GET /map/layers/ → JSON response</span>
       </div>
       <div class="code-body"><span class="comment">// Django serializes MapLayer → tile URL for React</span>
 { <span class="field">"id"</span>: 3, <span class="field">"name"</span>: <span class="cls">"Urban Heat Stress"</span>,
@@ -810,7 +810,7 @@
         <span class="code-filename">React — addRasterLayer.js</span>
       </div>
       <div class="code-body"><span class="comment">// Fetch layers from Django, add to Mapbox</span>
-<span class="kw">const</span> { data: layers } = useFetch(<span class="cls">'/api/layers/'</span>);
+<span class="kw">const</span> { data: layers } = useFetch(<span class="cls">'/map/layers/'</span>);
 layers.forEach(lyr => {
   map.addSource(lyr.slug, {
     <span class="field">type</span>: <span class="cls">'raster'</span>,

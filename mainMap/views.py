@@ -170,7 +170,7 @@ def admin_unit_at_point(request):
     administrative unit (Neighborhood > District > City > Province)
     containing the given WGS84 point and return its level, name, and
     population.
-    URL: /api/admin-unit/?lng=<lng>&lat=<lat>
+    URL: /map/admin-unit/?lng=<lng>&lat=<lat>
     """
     from administrative.admin_units import ADMIN_LEVELS, resolve_admin_unit_at_point
 
@@ -245,7 +245,7 @@ def dashboard_summary(request):
     administrative unit, or of the city around the map center when nothing is
     selected. (The forecast graph and what-if controls live in the bottom dock,
     see population_panel.)
-    URL: /api/dashboard/summary/?level=<level>&location=<name>[&lng=<lng>&lat=<lat>]
+    URL: /map/dashboard/summary/?level=<level>&location=<name>[&lng=<lng>&lat=<lat>]
     """
     level, unit, is_selection = _resolve_summary_unit(request)
     return render(request, 'mainMap/partials/dashboard_summary.html',
@@ -258,7 +258,7 @@ def population_panel(request):
     the projection for the selected year, the forecast graph and the what-if
     controls. It is separate from the side panel so an indicator panel can stay
     open next to it.
-    URL: /api/population/panel/?level=&location=&lng=&lat=&year=&pop_scenario=&pop_growth=
+    URL: /map/population/panel/?level=&location=&lng=&lat=&year=&pop_scenario=&pop_growth=
     """
     from administrative.calculations.population import population_params
     from .charts import build_population_chart, build_population_stats
@@ -426,7 +426,7 @@ def climate_effects(request):
     (weather/calculations/climate.py::population_year). Both sides run the
     panels' own _build_indicators (urban_heat, watersupply) with the same
     population what-if (`pop_scenario`, `pop_growth`); nothing is written.
-    URL: /api/climate/effects/?climate=&heat=&level=&location=&pop_scenario=&pop_growth=
+    URL: /map/climate/effects/?climate=&heat=&level=&location=&pop_scenario=&pop_growth=
     DAG edges: Climate_Change -> Meteorology (what-if),
                Population_Growth -> Total_Population -> Total_Water_Demand
     """
@@ -561,7 +561,7 @@ def _geojson_sql(model, geom_field, bbox=None, zoom=None):
 def model_geojson(request, app_label, model_name):
     """
     Generic GeoJSON endpoint for any registered vector model.
-    URL: /api/layers/<app_label>/<model_name>/geojson/[?bbox=minLng,minLat,maxLng,maxLat][&zoom=z]
+    URL: /map/layers/<app_label>/<model_name>/geojson/[?bbox=minLng,minLat,maxLng,maxLat][&zoom=z]
 
     Without `bbox` the whole layer is returned. The map requests large
     layers by viewport instead (Layers.js, VIEWPORT_LOAD_MIN_FEATURES).
@@ -663,7 +663,7 @@ NOT_ON_MAP = frozenset({
 def available_layers(request):
     """
     Returns a list of all available layers (models with geometry fields).
-    URL: /api/layers/
+    URL: /map/layers/
     Optional ?app_labels=common,builtup restricts the response to those
     apps. Every entry costs at least one model.objects.count() (WMS/raster
     entries cost a full .objects.all() query too), so computing the whole
@@ -721,7 +721,7 @@ def available_layers(request):
                 'app_label': app_label,
                 'model_name': model_name,
                 'display_name': model._meta.verbose_name_plural.title(),
-                'url': f'/api/layers/{app_label}/{model_name}/geojson/',
+                'url': f'/map/layers/{app_label}/{model_name}/geojson/',
                 'geometry_type': geom_type,
                 'geometry_field': geom_field,
                 'color': color,
@@ -831,7 +831,7 @@ def raster_layer_entry(raster):
         'geometry_type': 'raster',
         'color': '#ff6b6b',
         'count': 1,
-        'tile_url_template': f'/api/raster/{app_label}/{model_name}/tiles/?id={raster.id}',
+        'tile_url_template': f'/map/raster/{app_label}/{model_name}/tiles/?id={raster.id}',
         'opacity': getattr(raster, 'opacity', 0.7),
         'colormap': getattr(raster, 'colormap', 'viridis'),
         'rescale': getattr(raster, 'rescale', '0,40'),
@@ -895,7 +895,7 @@ def layer_bounds(request, app_label, model_name):
     """
     Returns the bounding box of a layer in WGS84, as [[west, south], [east, north]]
     (what Mapbox GL's fitBounds takes).
-    URL: /api/layers/<app_label>/<model_name>/bounds/
+    URL: /map/layers/<app_label>/<model_name>/bounds/
     """
     key = f"{app_label}.{model_name}"
     if key not in MODEL_REGISTRY:
@@ -963,7 +963,7 @@ def _building_mask_sql(model, geom_field):
 def building_mask(request):
     """
     Where the database holds buildings, as merged grid cells (WGS84 GeoJSON).
-    URL: /api/layers/builtup/Building/mask/
+    URL: /map/layers/builtup/Building/mask/
 
     The map draws it as a Mapbox `clip` layer above the basemap's 3D
     buildings, so those disappear wherever stored buildings (imported,

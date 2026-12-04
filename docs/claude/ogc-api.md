@@ -1,6 +1,6 @@
 # OGC API (pygeoapi at `/ogc/v1`)
 
-CrossTwin publishes its data and calculations through OGC API standards, next to the map's own API (`api-routes.md`), which is unchanged. pygeoapi 0.24 runs **inside Django** (`ogcapi/` app); `ogcapi/urls.py` is a lazy catch-all for `/ogc/` (see `dependencies.md` for why nothing is imported at startup).
+CrossTwin publishes its data and calculations through OGC API standards, next to the map's own frontend endpoints under `/map/` (`api-routes.md`), which are unchanged. pygeoapi 0.24 runs **inside Django** (`ogcapi/` app); `ogcapi/urls.py` is a lazy catch-all for `/ogc/` (see `dependencies.md` for why nothing is imported at startup).
 
 | Standard | What | Where |
 |---|---|---|
@@ -19,9 +19,32 @@ Nothing is hand-written. `uv run python manage.py ogc_config` reads the model re
 
 Proxies whose manager filters rows (`housing.ResidentialProperty`, `housing.WOZValueLatest`, `builtup.UrbanisationCell*`) are not published: pygeoapi would read the parent table and leak the excluded rows.
 
+## Finding your way (start here)
+
+Everything is reachable from `/ogc/v1/?f=html` (header link **Data API**); every page also answers `?f=json`. Header link **Processes** opens `/ogc/v1/processes?f=html`.
+
+| I want to… | Open |
+|---|---|
+| See what the API offers (links to everything below) | `/ogc/v1/?f=html` |
+| Read the full OpenAPI description / try requests in Swagger UI | `/ogc/v1/openapi?f=html` (raw: `/ogc/v1/openapi?f=json`, same as `ogcapi/generated/openapi.json`) |
+| List all calculations (processes) | `/ogc/v1/processes?f=html` |
+| Read one process: inputs, outputs, description | `/ogc/v1/processes/<id>?f=html` |
+| Run a read-only process | `POST /ogc/v1/processes/<id>/execution` with `{"inputs": {...}}` (open) |
+| Run a write process (staff, async) | same URL + `Prefer: respond-async`, then poll `/ogc/v1/jobs/<job>` |
+| List data layers | `/ogc/v1/collections?f=html`; features: `/ogc/v1/collections/<id>/items` |
+| Search datasets, rasters, processes, sources | `/ogc/v1/collections/catalogue/items?q=<text>` |
+| See which standards are implemented | `/ogc/v1/conformance` |
+
+How the pieces map to the OpenAPI document: each standard above is a group of paths (`/collections…` Features/Records/Tiles, `/processes…` and `/jobs…` Processes, `/conformance`, `/openapi`); every process id becomes its own `/processes/<id>/execution` path with its input schema, so Swagger UI shows each calculation with a ready-to-edit request body. Process ids:
+
+- Read-only (open): `watersupply-indicators`, `housing-indicators`, `urban-heat-indicators`, `builtup-indicators`, `climate-effects`, `neighbourhood-preview`.
+- Write (staff, async): `sky-view-factor`, `land-surface-temperature`, `thermal-comfort`, `degree-of-urbanisation`, `network-accessibility`, `price-model-fit`, `price-model-reprice`, `climate-run-recalculate`.
+
+The map's own endpoints live under `/map/` (see `api-routes.md`): frontend plumbing, not a public API.
+
 ## Feature provider (`ogcapi/provider.py`)
 
-Collections use `CrossTwinProvider`, a subclass of pygeoapi's `PostgreSQLProvider`. A plain `/items` page (no `sortby`, `properties`, `skipGeometry`, `q`, `filter`, `datetime`, `resulttype=hits`; output CRS CRS84, EPSG:3857 or the storage CRS) is built by one PostGIS statement (`json_build_object` + `ST_AsGeoJSON`, `ST_Transform` to the output CRS) on pygeoapi's own connection and cached in the `geojson` cache, keyed by `core.cache.layer_version(model)`, so `bump_layer_version()` invalidates it together with the map's GeoJSON. Everything else, and tables over 50 columns, falls back to the stock provider. Same features as the stock provider (tested by comparison); measured on `builtup.Building`, 1 000 features: stock ~0.35 s, uncached ~0.13 s, cached ~0.07 s. The map keeps its own `/api/layers/.../geojson/` (FK display names, zoom simplification, no paging).
+Collections use `CrossTwinProvider`, a subclass of pygeoapi's `PostgreSQLProvider`. A plain `/items` page (no `sortby`, `properties`, `skipGeometry`, `q`, `filter`, `datetime`, `resulttype=hits`; output CRS CRS84, EPSG:3857 or the storage CRS) is built by one PostGIS statement (`json_build_object` + `ST_AsGeoJSON`, `ST_Transform` to the output CRS) on pygeoapi's own connection and cached in the `geojson` cache, keyed by `core.cache.layer_version(model)`, so `bump_layer_version()` invalidates it together with the map's GeoJSON. Everything else, and tables over 50 columns, falls back to the stock provider. Same features as the stock provider (tested by comparison); measured on `builtup.Building`, 1 000 features: stock ~0.35 s, uncached ~0.13 s, cached ~0.07 s. The map keeps its own `/map/layers/.../geojson/` (FK display names, zoom simplification, no paging).
 
 ## Processes
 

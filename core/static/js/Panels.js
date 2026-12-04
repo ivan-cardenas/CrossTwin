@@ -36,7 +36,7 @@ function toggleDashboard() {
 /**
  * Summary panel: number of layers available, and the total population of the
  * selected administrative unit (or the city around the map center if none is
- * selected — resolved server-side by /api/dashboard/summary/).
+ * selected — resolved server-side by /map/dashboard/summary/).
  */
 function showDashboardSummary() {
   const panelTitle = document.getElementById('panel-title');
@@ -106,7 +106,7 @@ async function loadDashboardPopulation() {
   if (!target) return;
 
   try {
-    const response = await fetch(`/api/dashboard/summary/?${populationRequestParams()}`);
+    const response = await fetch(`/map/dashboard/summary/?${populationRequestParams()}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     target.innerHTML = await response.text();
   } catch (error) {
@@ -140,7 +140,7 @@ async function loadPopulationPanel() {
 
   initPopulationHover();
   try {
-    const response = await fetch(`/api/population/panel/?${populationRequestParams()}`);
+    const response = await fetch(`/map/population/panel/?${populationRequestParams()}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     body.innerHTML = await response.text();
   } catch (error) {
@@ -305,7 +305,7 @@ function loadClimateEffects() {
     pop_growth: window.POP_GROWTH || 0,
   });
   target.innerHTML = '<div class="climate-effects-loading">Calculating…</div>';
-  htmx.ajax('GET', `/api/climate/effects/?${params}`, {
+  htmx.ajax('GET', `/map/climate/effects/?${params}`, {
     target: '#climate-effects',
     swap: 'innerHTML',
   });
@@ -376,7 +376,7 @@ async function runClimateScenario(btn) {
   if (target) target.innerHTML = '<div class="climate-effects-loading">Calculating and storing the scenario run…</div>';
   btn.disabled = true;
   try {
-    await climateRunPost('/api/climate/runs/', body);
+    await climateRunPost('/map/climate/runs/', body);
   } finally {
     btn.disabled = false;
   }

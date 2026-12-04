@@ -75,7 +75,7 @@ async function updateAdminUnitAtCenter() {
   const center = map.getCenter();
 
   try {
-    const response = await fetch(`/api/admin-unit/?lng=${roundCoord(center.lng)}&lat=${roundCoord(center.lat)}`);
+    const response = await fetch(`/map/admin-unit/?lng=${roundCoord(center.lng)}&lat=${roundCoord(center.lat)}`);
     const data = await response.json();
 
     if (!data.level || !data.location) return;
@@ -591,7 +591,7 @@ async function reloadBaseBuildings() {
   baseBuildingsAbort = controller;
   try {
     const response = await fetch(
-      `/api/layers/builtup/Building/geojson/?${viewportQuery()}`, { signal: controller.signal });
+      `/map/layers/builtup/Building/geojson/?${viewportQuery()}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const geojson = await response.json();
     if (baseBuildingsAbort !== controller) return;   // superseded

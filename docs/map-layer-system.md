@@ -57,7 +57,7 @@ Each entry in `LAYER_STYLES` can include a `layers` list — an array of Mapbox 
 },
 ```
 
-The `/api/layers/` endpoint returns these as `style_layers` on each layer object.
+The `/map/layers/` endpoint returns these as `style_layers` on each layer object.
 
 ### Frontend (`Layers.js` — `addLayer`)
 ```js
@@ -83,13 +83,13 @@ Any valid [Mapbox GL JS paint/layout property](https://docs.mapbox.com/mapbox-gl
 ## 3. URL Routing Fixes
 
 ### Problems found
-1. `mainMap/urls.py` had a leading slash on the layers route: `'/api/layers/'`. Django strips the leading slash before matching, so this pattern **never matched**.
-2. `Config.js` had `layersApiUrl: '../api/layers/'` — a relative URL that resolved to `/map/api/layers/` instead of `/api/layers/`.
-3. `mainMap/templates/mainMap.html` had a hardcoded `window.CONFIG` block that **completely overrode** `Config.js` defaults (including the wrong `layersApiUrl: "/map/api/layers/"`).
+1. `mainMap/urls.py` had a leading slash on the layers route: `'/map/layers/'`. Django strips the leading slash before matching, so this pattern **never matched**.
+2. `Config.js` had `layersApiUrl: '../map/layers/'` — a relative URL that resolved to `/map/map/layers/` instead of `/map/layers/`.
+3. `mainMap/templates/mainMap.html` had a hardcoded `window.CONFIG` block that **completely overrode** `Config.js` defaults (including the wrong `layersApiUrl: "/map/map/layers/"`).
 
 ### Fixes
-- `mainMap/urls.py`: removed leading slash → `'api/layers/'`
-- `Config.js`: `layersApiUrl: '/api/layers/'` (absolute path, unambiguous)
+- `mainMap/urls.py`: removed leading slash → `'map/layers/'`
+- `Config.js`: `layersApiUrl: '/map/layers/'` (absolute path, unambiguous)
 - `mainMap.html`: removed `window.CONFIG = {...}` entirely; now only passes the Mapbox token to `initializeUrbanTwinMap`:
 
 ```html
@@ -115,7 +115,7 @@ Popups showed raw property values: unformatted numbers (no thousands separator),
 
 ### Solution: Backend metadata extraction
 
-`mainMap/views.py` now exports `fields` metadata per layer in the `/api/layers/` response:
+`mainMap/views.py` now exports `fields` metadata per layer in the `/map/layers/` response:
 
 ```json
 {
@@ -211,8 +211,8 @@ The BRO legend colours each **main soil unit** (`first_soilcode` of the WFS, e.g
 | `mainMap/styles/` | §5: `layerStyles.py`, `soilStyles.py`, `landCoverStyles.py` and `rasterStyles.py` (the last two moved from `core/`) |
 | `mainMap/views.py` | §5: `POPUP_RELATED_FIELDS`, `_popup_related_fields()`, `_field_meta_entry()`; `mm/h` unit |
 | `physicalEnv/models.py`, `importer/` | §5: `SoilType.unitCode`/`unitName`, `defaults_from` on `__fk_lookup__` |
-| `mainMap/urls.py` | Removed leading `/` from `api/layers/` route |
+| `mainMap/urls.py` | Removed leading `/` from `map/layers/` route |
 | `mainMap/templates/mainMap.html` | Removed hardcoded `window.CONFIG`; template now only passes `mapboxToken` |
-| `common/static/js/Config.js` | `layersApiUrl` set to `'/api/layers/'` (absolute); is now the single source of truth for all map config defaults |
+| `common/static/js/Config.js` | `layersApiUrl` set to `'/map/layers/'` (absolute); is now the single source of truth for all map config defaults |
 | `common/static/js/Layers.js` | `addLayer` uses `style_layers` when present; `createPopupContent` updated with formatting, labels, units |
 | `common/static/css/mainMap.css` | Added `.popup-header`, `.popup-table`, `.popup-label`, `.popup-value`, `.popup-unit` |

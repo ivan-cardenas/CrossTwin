@@ -42,7 +42,7 @@ class ConsoleBufferTests(TestCase):
 
     def test_access_log_filter_drops_feed_polls(self):
         record = logging.LogRecord("django.server", logging.INFO, "", 0,
-                                   '"GET /api/console/?after=3 HTTP/1.1" 200 40', None, None)
+                                   '"GET /map/console/?after=3 HTTP/1.1" 200 40', None, None)
         self.assertFalse(console.SkipFeedRequests().filter(record))
 
 
@@ -52,16 +52,16 @@ class ConsoleFeedViewTests(TestCase):
 
     @override_settings(DEBUG=False)
     def test_forbidden_for_anonymous_users_without_debug(self):
-        self.assertEqual(self.client.get("/api/console/").status_code, 403)
+        self.assertEqual(self.client.get("/map/console/").status_code, 403)
 
     @override_settings(DEBUG=False)
     def test_staff_get_lines_after_seq(self):
         staff = get_user_model().objects.create_user("staff", password="x", is_staff=True)
         self.client.force_login(staff)
         console.add("[cog]    export")
-        data = self.client.get("/api/console/").json()
+        data = self.client.get("/map/console/").json()
         self.assertEqual(data, {"lines": [], "last": 1})
         console.add("[degurba] done")
-        data = self.client.get("/api/console/?after=1").json()
+        data = self.client.get("/map/console/?after=1").json()
         self.assertEqual([l["text"] for l in data["lines"]], ["[degurba] done"])
-        self.assertEqual(self.client.get("/api/console/?after=x").status_code, 400)
+        self.assertEqual(self.client.get("/map/console/?after=x").status_code, 400)

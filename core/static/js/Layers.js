@@ -34,7 +34,7 @@ function isWeatherPillLayer(layer) {
 /**
  * Fetch available layers from Django API.
  *
- * /api/layers/ costs at least one DB query per registered model (a full
+ * /map/layers/ costs at least one DB query per registered model (a full
  * .objects.all() for WMS/raster entries), so asking for the whole registry
  * up front was the main contributor to slow map init. Load the small,
  * always-needed 'administrative' admin-hierarchy layers (province/city/district/
@@ -634,11 +634,11 @@ async function addRasterLayerFromConfig(layerConfig, { fit = true } = {}) {
 
 async function addRasterLayer(map, appLabel, modelName, rasterID, opacity = 0.7, { fit = true } = {}) {
   const tilesURL = rasterID
-    ? `/api/raster/${appLabel}/${modelName}/tiles/?id=${rasterID}`
-    : `/api/raster/${appLabel}/${modelName}/tiles/`;
+    ? `/map/raster/${appLabel}/${modelName}/tiles/?id=${rasterID}`
+    : `/map/raster/${appLabel}/${modelName}/tiles/`;
   const infoURL = rasterID
-    ? `/api/raster/${appLabel}/${modelName}/info/?id=${rasterID}`
-    : `/api/raster/${appLabel}/${modelName}/info/`;
+    ? `/map/raster/${appLabel}/${modelName}/info/?id=${rasterID}`
+    : `/map/raster/${appLabel}/${modelName}/info/`;
 
   console.log(`Loading raster layer from: ${infoURL}`);
 
@@ -699,7 +699,7 @@ async function refreshRasterTiles(appLabel, modelName) {
   for (const entry of entries) {
     const { raster_id } = entry.config;
     try {
-      const response = await fetch(`/api/raster/${appLabel}/${modelName}/tiles/?id=${raster_id}`);
+      const response = await fetch(`/map/raster/${appLabel}/${modelName}/tiles/?id=${raster_id}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const { tile_url } = await response.json();
       map.getSource(`raster-source-${modelName}-${raster_id}`)?.setTiles([tile_url]);
@@ -919,7 +919,7 @@ async function zoomToLayer(key) {
   // for the extent of the whole layer instead.
   if (viewport) {
     try {
-      const response = await fetch(`/api/layers/${config.app_label}/${config.model_name}/bounds/`);
+      const response = await fetch(`/map/layers/${config.app_label}/${config.model_name}/bounds/`);
       const data = await response.json();
       if (data.bounds) safeFitBounds(data.bounds, { padding: 50, duration: 800 });
     } catch (error) {

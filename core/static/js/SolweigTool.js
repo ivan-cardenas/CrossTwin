@@ -8,7 +8,7 @@
 // While a KNMI'23 scenario is selected (window.CLIMATE_SCENARIO, Scenarios panel
 // or the time chip; event crosstwin:climate-changed) the card previews
 // the weather moved into it (urban_heat/solweig/scenario-met/) and Calculate
-// stores a climate scenario run instead (POST /api/climate/runs/, format=json:
+// stores a climate scenario run instead (POST /map/climate/runs/, format=json:
 // one SOLWEIG run on the shifted hour; the current values come from an observed
 // run of the same hour, e.g. one made here before); the scenario's run is polled
 // and shown like a normal one.

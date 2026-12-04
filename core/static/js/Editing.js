@@ -18,7 +18,7 @@ function isEditing() {
 
 function _featureUrl(key, pk) {
   const [app, model] = key.split('.');
-  return `/api/layers/${app}/${model}/features/${pk === null || pk === undefined ? 'new' : pk}/`;
+  return `/map/layers/${app}/${model}/features/${pk === null || pk === undefined ? 'new' : pk}/`;
 }
 
 function _openEditorPanel(url) {

@@ -19,7 +19,7 @@ Status: plan only, nothing is implemented. The assessment is based on the curren
 | GeoJSON sources + `fill` / `line` / `circle` / `fill-extrusion` layers, styled by **Mapbox style-spec expressions** served from Django (`LAYER_STYLES` in `mainMap/styles/layerStyles.py`; land cover and soil built per request in `landCoverStyles.py` / `soilStyles.py`) | `Layers.js:90-186` | `GeoJsonLayer` / `MVTLayer` with JS accessors: **needs a style translator** (§4) |
 | Raster tiles: WMS (incl. the authenticated proxy and animated time frames) and TiTiler COGs | `Layers.js:190-445`, `Map_init.js:278` | `TileLayer` + `BitmapLayer`, but Mapbox raster sources already work well, so **keep them in Mapbox** |
 | Click popups (`mapboxgl.Popup`, `createPopupContent`), hover cursor, admin-unit click → panels | `Layers.js:168-176`, `Map_init.js:32` | deck.gl `onClick` / `onHover` picking; popups can still use `mapboxgl.Popup` |
-| Layer visibility via `setLayoutProperty`, zoom-to-layer from the in-memory GeoJSON | `Layers.js:543-595`, `MapUI.js:91` | `layer.props.visible` + `overlay.setProps({layers})`; bounds from `/api/layers/<app>/<model>/bounds/` |
+| Layer visibility via `setLayoutProperty`, zoom-to-layer from the in-memory GeoJSON | `Layers.js:543-595`, `MapUI.js:91` | `layer.props.visible` + `overlay.setProps({layers})`; bounds from `/map/layers/<app>/<model>/bounds/` |
 
 **Conclusion:** about 70% of the map code (camera, controls, basemap, rasters, WMS animation, panels) is not what deck.gl replaces. The part deck.gl improves is the vector-layer rendering in `Layers.js:addLayer`.
 
@@ -151,8 +151,8 @@ The alternative is `@deck.gl/json`'s `JSONConverter`, which accepts deck.gl-nati
 
 ### Data: pair deck.gl with vector tiles
 
-deck.gl renders faster, but `model_geojson` still sends the whole table ([PERFORMANCE.md](PERFORMANCE.md) §1). Add the MVT endpoint from §1.5 (`/api/layers/<app>/<model>/tiles/{z}/{x}/{y}.pbf`, `ST_AsMVT`) and use `deck.MVTLayer({ data: tileUrl, binary: true, … })` for the large layers. Then:
-- `zoomToLayer` must use `/api/layers/<app>/<model>/bounds/` (it currently computes bounds from the in-memory GeoJSON, `Layers.js:570`);
+deck.gl renders faster, but `model_geojson` still sends the whole table ([PERFORMANCE.md](PERFORMANCE.md) §1). Add the MVT endpoint from §1.5 (`/map/layers/<app>/<model>/tiles/{z}/{x}/{y}.pbf`, `ST_AsMVT`) and use `deck.MVTLayer({ data: tileUrl, binary: true, … })` for the large layers. Then:
+- `zoomToLayer` must use `/map/layers/<app>/<model>/bounds/` (it currently computes bounds from the in-memory GeoJSON, `Layers.js:570`);
 - `MapUI.js:91`'s feature total must use the catalog `count` instead of `geojson.features.length`.
 
 ## 5. Phased plan

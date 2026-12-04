@@ -48,7 +48,7 @@ def _editable_row(key, keys):
 
 
 def map_settings(request):
-    """The panel: editable layers tab + styles tab. URL: /api/settings/"""
+    """The panel: editable layers tab + styles tab. URL: /map/settings/"""
     if not request.user.is_staff:
         return _forbidden()
     keys = editable_keys()
@@ -62,7 +62,7 @@ def map_settings(request):
 
 @require_POST
 def settings_editable(request):
-    """Switch one layer editable on/off (POST key, enabled). URL: /api/settings/editable/"""
+    """Switch one layer editable on/off (POST key, enabled). URL: /map/settings/editable/"""
     if not request.user.is_staff:
         return _forbidden()
     key = request.POST.get('key', '')
@@ -217,7 +217,7 @@ def settings_style(request):
     Style form of one layer (?target=vector:<key> | raster:<style key>).
     POST saves the override (only what differs from the default),
     POST action=reset deletes it; both trigger style-changed.
-    URL: /api/settings/style/
+    URL: /map/settings/style/
     """
     if not request.user.is_staff:
         return _forbidden()

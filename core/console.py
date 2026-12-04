@@ -6,13 +6,13 @@ analysis tools report what they are doing with `print()` (e.g. `[import]`,
 `[cog]`, `[degurba]`) and with the app loggers. Those lines only reached the
 terminal that runs `runserver`. This module keeps the last `MAX_LINES` of them
 in memory so the map can show them while a request is running
-(`/api/console/`, `core/static/js/ConsoleFeed.js`):
+(`/map/console/`, `core/static/js/ConsoleFeed.js`):
 
 - `install()` (called from `CoreConfig.ready()`) tees `sys.stdout`: every
   complete line still goes to the terminal and is also stored here.
 - `FeedHandler` (root logger, `LOGGING` in settings) stores log records of the
   project's loggers. They go to stderr, so nothing is stored twice.
-- `SkipFeedRequests` keeps the map's polling of `/api/console/` out of the
+- `SkipFeedRequests` keeps the map's polling of `/map/console/` out of the
   runserver access log.
 
 TiTiler runs in its own process and is not captured. The buffer is per
@@ -25,7 +25,7 @@ import threading
 import time
 
 MAX_LINES = 500
-FEED_PATH = "/api/console/"
+FEED_PATH = "/map/console/"
 
 _lock = threading.Lock()
 _lines = collections.deque(maxlen=MAX_LINES)

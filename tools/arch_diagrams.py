@@ -167,8 +167,8 @@ def overview():
 
     # Django
     d.group(400, 120, 640, 700, "Django · DigitalTwin", "django", tag=":8000")
-    d.box(420, 170, 600, 76, "URL router  (DigitalTwin/urls.py)", ["/api/ · /watersupply/ · /housing/ · /urban_heat/ · /physicalEnv/ · /weather/ · /importer/"], "django")
-    d.box(420, 266, 290, 150, "mainMap", ["layer catalog  /api/layers/", "GeoJSON + bounds endpoints", "admin-unit & population panels", "map editing (core/editing.py)"], "django")
+    d.box(420, 170, 600, 76, "URL router  (DigitalTwin/urls.py)", ["/map/ · /watersupply/ · /housing/ · /urban_heat/ · /physicalEnv/ · /weather/ · /importer/"], "django")
+    d.box(420, 266, 290, 150, "mainMap", ["layer catalog  /map/layers/", "GeoJSON + bounds endpoints", "admin-unit & population panels", "map editing (core/editing.py)"], "django")
     d.box(730, 266, 290, 150, "Domain apps", ["watersupply · housing · urban_heat", "administrative · physicalEnv", "builtup · nature · weather · Energy", "on demand: LST (lst/) · SVF"], "django")
     d.box(420, 436, 290, 150, "core", ["MODEL / VECTOR / RASTER /", "WMS registries (utils.py)", "rasterOperations → COG", "signals · cache versioning"], "django")
     d.box(730, 436, 290, 150, "importer", ["file upload (GeoJSON/SHP)", "external catalog (70 sets)", "SpatialParentIndex", "BulkWriter · deferred_cascades"], "django")
@@ -250,7 +250,7 @@ def apps():
         d.edge([(800, 670), (800, 700), (x + 150, 700), (x + 150, 730)], k, flow=False)
     d.edge([(800, 450), (800, 520)], "django", "scan models")
 
-    consumers = [(100, "importer", "field mapping, upsert keys"), (480, "mainMap", "/api/layers/, GeoJSON, editing"),
+    consumers = [(100, "importer", "field mapping, upsert keys"), (480, "mainMap", "/map/layers/, GeoJSON, editing"),
                  (860, "core.signals", "post_save → COG, cache bump"), (1240, "weather", "WMS catalog, tile proxy")]
     for x, n, sub in consumers:
         d.box(x, 850, 300, 70, n, [sub], "neutral")
@@ -310,7 +310,7 @@ def raster():
     d.box(600, 440, 330, 150, "core.views.get_raster_tiles", ["builds TiTiler URL template:", "/cog/tiles/WebMercatorQuad/", "  {z}/{x}/{y}.png?url=…", "+ rescale · colormap · resampling"], "django")
     d.box(1000, 440, 230, 150, "rasterStyles", ["per-layer colormap", "and value range", "mainMap/styles/rasterStyles.py"], "neutral")
     d.box(1290, 440, 240, 150, "TiTiler :8001", ["FastAPI + rio-tiler", "reads COG byte ranges", "renders PNG tiles"], "raster")
-    d.edge([(380, 480), (600, 480)], "client", "GET /api/raster/…/tiles/", step=1)
+    d.edge([(380, 480), (600, 480)], "client", "GET /map/raster/…/tiles/", step=1)
     d.edge([(600, 550), (380, 550)], "django", "tile_url template", step=2)
     d.edge([(230, 590), (230, 660), (1410, 660), (1410, 590)], "raster", "GET {z}/{x}/{y}.png — browser → TiTiler directly", step=3, label_at=1)
     d.edge([(1000, 515), (930, 515)], "neutral", flow=False, dashed=True)
@@ -459,7 +459,7 @@ def editing():
 
     d.box(450, 440, 330, 150, "journal()", ["store original row of each", "object before first change", "(first pre-image wins)",
                                             "+ land-cover rows a new building reshapes", "(via signals → mainMap/signals.py)"], "signal")
-    d.box(890, 440, 300, 150, "EditBackup", ["one restore point at a time", "create · restore · discard", "/api/editing/backup/…"], "cache")
+    d.box(890, 440, 300, 150, "EditBackup", ["one restore point at a time", "create · restore · discard", "/map/editing/backup/…"], "cache")
     d.box(890, 650, 300, 150, "restore_backup()", ["one transaction:", "raw saves of pre-images,", "delete objects created since,", "roll back on FK conflict"], "signal")
     d.box(40, 440, 300, 150, "HTMX events", ["feature-saved", "backup-restored", "→ Layers.reloadLayer()"], "client")
 

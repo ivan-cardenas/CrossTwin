@@ -227,7 +227,7 @@ def feature_form(request, app_label, model_name, pk=None):
     Attribute form + geometry for one object (pk) or a new one (no pk).
     GET renders it into the side panel; POST validates and saves, then
     re-renders it in a "saved" state with HX-Trigger: feature-saved.
-    URL: /api/layers/<app>/<model>/features/new/ | /features/<pk>/
+    URL: /map/layers/<app>/<model>/features/new/ | /features/<pk>/
     """
     key, model = _editable_model(app_label, model_name)
     if not is_editable(key, request.user, keys={key}):
@@ -279,7 +279,7 @@ def feature_delete(request, app_label, model_name, pk):
     Delete one object. A delete that would break a reference (e.g. a
     Building still referenced by a Property: FKs are DO_NOTHING) is rolled
     back and shown as a message, not a 500.
-    URL: /api/layers/<app>/<model>/features/<pk>/delete/
+    URL: /map/layers/<app>/<model>/features/<pk>/delete/
     """
     key, model = _editable_model(app_label, model_name)
     if not is_editable(key, request.user, keys={key}):
@@ -349,7 +349,7 @@ def backup(request):
     """
     GET: the backup bar shown in the map's Edit mode banner.
     POST: create the restore point (refused while one exists).
-    URL: /api/editing/backup/
+    URL: /map/editing/backup/
     """
     if not request.user.is_staff:
         return _forbidden()
@@ -362,7 +362,7 @@ def backup(request):
 
 @require_POST
 def backup_discard(request):
-    """Keep the current data and drop the restore point. URL: /api/editing/backup/discard/"""
+    """Keep the current data and drop the restore point. URL: /map/editing/backup/discard/"""
     if not request.user.is_staff:
         return _forbidden()
     EditBackup.objects.all().delete()
@@ -446,7 +446,7 @@ def _restore_rows(rows):
 
 @require_POST
 def backup_restore(request):
-    """Revert every journalled change. URL: /api/editing/backup/restore/"""
+    """Revert every journalled change. URL: /map/editing/backup/restore/"""
     if not request.user.is_staff:
         return _forbidden()
     backup = active_backup()

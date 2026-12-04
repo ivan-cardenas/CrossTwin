@@ -2,12 +2,12 @@
 Stored KNMI'23 climate scenario runs of the map's Scenarios panel
 (weather.ClimateScenarioRun and the results the other apps store for it).
 
-    POST /api/climate/runs/                     create a run (staff)
-    GET  /api/climate/runs/?level=&location=    the unit's runs (list partial)
-    GET  /api/climate/runs/<id>/                one run's results (partial)
-    POST /api/climate/runs/<id>/recalculate/    re-save the run: water, housing and the heat summary (staff)
-    POST /api/climate/runs/<id>/heat/           rerun its heat model (one SOLWEIG run) (staff)
-    POST /api/climate/runs/<id>/delete/         delete it with its results and rasters (staff)
+    POST /map/climate/runs/                     create a run (staff)
+    GET  /map/climate/runs/?level=&location=    the unit's runs (list partial)
+    GET  /map/climate/runs/<id>/                one run's results (partial)
+    POST /map/climate/runs/<id>/recalculate/    re-save the run: water, housing and the heat summary (staff)
+    POST /map/climate/runs/<id>/heat/           rerun its heat model (one SOLWEIG run) (staff)
+    POST /map/climate/runs/<id>/delete/         delete it with its results and rasters (staff)
 
 Creating a run only writes the ClimateScenarioRun: the receivers of
 watersupply, housing and urban_heat compute and store their own results
@@ -214,7 +214,7 @@ def _run_json(run):
         "heat_status": heat.status if heat else None, "heat_message": heat.message if heat else "",
         "thermal_run": heat.thermal_run_id if heat else None,
         "thermal_baseline": heat.thermal_baseline_id if heat else None,
-        "detail_url": f"/api/climate/runs/{run.pk}/",
+        "detail_url": f"/map/climate/runs/{run.pk}/",
     }
 
 
