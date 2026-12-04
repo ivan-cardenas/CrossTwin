@@ -4,6 +4,7 @@ from mainMap.styles.rasterStyles import resolve_raster_style, colormap_legend_st
 from django.conf import settings
 from urllib.parse import quote
 import requests
+from core.http import problem
 
 
 def displayed_cog_path(instance):
@@ -66,7 +67,7 @@ def get_raster_info(request, app_label, layer_name):
     model_class = RASTER_REGISTRY.get(registry_key)
     
     if not model_class:
-        return JsonResponse({"error": f"'{registry_key}' not found"}, status=404)
+        return problem(404, f"'{registry_key}' not found")
     
     raster_id = request.GET.get('id')
     
@@ -76,7 +77,7 @@ def get_raster_info(request, app_label, layer_name):
         instance = without_raster_data(model_class.objects.all()).first()
     
     if not instance or not instance.cog_path:
-        return JsonResponse({"error": "No raster data found"}, status=404)
+        return problem(404, "No raster data found")
    
     
     try:
@@ -93,7 +94,7 @@ def get_raster_info(request, app_label, layer_name):
             "maxzoom": info.get('maxzoom') or 24,
         })
     except Exception as e:
-        return JsonResponse({"error": f"Failed to get raster info: {e}"}, status=500)
+        return problem(500, f"Failed to get raster info: {e}")
 
 def get_raster_tiles(request, app_label, layer_name):
     """Return TiTiler tile URL for a given raster layer."""
@@ -103,7 +104,7 @@ def get_raster_tiles(request, app_label, layer_name):
     model_class = RASTER_REGISTRY.get(registry_key)
     
     if not model_class:
-        return JsonResponse({"error": f"'{registry_key}' not found in raster registry"}, status=404)
+        return problem(404, f"'{registry_key}' not found in raster registry")
     
 
     # Get specific instance by ID, or fall back to first
@@ -115,10 +116,10 @@ def get_raster_tiles(request, app_label, layer_name):
         instance = without_raster_data(model_class.objects.all()).first()
     
     if not instance:
-        return JsonResponse({"error": f"No data found for '{registry_key}'"}, status=404)
+        return problem(404, f"No data found for '{registry_key}'")
     
     if not instance.cog_path:
-        return JsonResponse({"error": "COG not generated yet"}, status=404)
+        return problem(404, "COG not generated yet")
     
     # Step 3: Build the TiTiler tile URL
     cog_path = displayed_cog_path(instance)
@@ -194,13 +195,13 @@ def get_raster_blocks(request, app_label, layer_name):
     registry_key = f"{app_label}.{layer_name}"
     model_class = RASTER_REGISTRY.get(registry_key)
     if not model_class:
-        return JsonResponse({"error": f"'{registry_key}' not found in raster registry"}, status=404)
+        return problem(404, f"'{registry_key}' not found in raster registry")
 
     raster_id = request.GET.get("id")
     qs = model_class.objects.filter(id=raster_id) if raster_id else model_class.objects.all()
     instance = without_raster_data(qs).first()
     if not instance or not instance.cog_path:
-        return JsonResponse({"error": "No raster data found"}, status=404)
+        return problem(404, "No raster data found")
 
     try:
         block = int(request.GET.get("size", 5))
@@ -209,15 +210,15 @@ def get_raster_blocks(request, app_label, layer_name):
         if bbox is not None and len(bbox) != 4:
             raise ValueError("bbox")
     except ValueError:
-        return JsonResponse({"error": "Invalid size or bbox"}, status=400)
+        return problem(400, "Invalid size or bbox")
 
     cog_path = displayed_cog_path(instance)
     try:
         grid = raster_blocks(cog_path, block, bbox)
     except BlockGridError as e:
-        return JsonResponse({"error": str(e)}, status=413)
+        return problem(413, str(e))
     except Exception as e:
-        return JsonResponse({"error": f"Failed to read raster: {e}"}, status=500)
+        return problem(500, f"Failed to read raster: {e}")
 
     style = resolve_raster_style(instance, registry_key)
     rescale = style["rescale"] or ((grid["min"], grid["max"]) if grid["min"] is not None else None)
@@ -238,11 +239,11 @@ def console_feed(request):
     from . import console
 
     if not (settings.DEBUG or request.user.is_staff):
-        return JsonResponse({"error": "forbidden"}, status=403)
+        return problem(403, "forbidden")
     after = request.GET.get("after")
     try:
         after = int(after) if after not in (None, "") else None
     except ValueError:
-        return JsonResponse({"error": "after must be an integer"}, status=400)
+        return problem(400, "after must be an integer")
     lines, last = console.since(after)
     return JsonResponse({"lines": lines, "last": last})

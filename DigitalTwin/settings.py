@@ -102,7 +102,36 @@ GEE_PROJECT_ID = os.environ.get("GEE_PROJECT_ID")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DEBUG", "False").lower() == "true"
-ALLOWED_HOSTS = []
+
+
+def _env_list(name):
+    return [v.strip() for v in os.environ.get(name, "").split(",") if v.strip()]
+
+
+def _env_bool(name, default=False):
+    return os.environ.get(name, str(default)).lower() == "true"
+
+
+ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS")
+CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS")  # e.g. https://twin.example.org
+
+# Transport security (NL API Strategie API-11, 3.7.1). All off by default so
+# `runserver` over http keeps working; set HTTPS_ONLY=true in production (behind a
+# TLS-terminating proxy also set SECURE_PROXY_SSL=true). `manage.py check --deploy`
+# should then be clean.
+HTTPS_ONLY = _env_bool("HTTPS_ONLY")
+SECURE_SSL_REDIRECT = HTTPS_ONLY
+SESSION_COOKIE_SECURE = HTTPS_ONLY
+CSRF_COOKIE_SECURE = HTTPS_ONLY
+SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000" if HTTPS_ONLY else "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS_ONLY
+RATE_LIMIT_ENABLED = _env_bool("RATE_LIMIT_ENABLED", True)   # core/ratelimit.py
+RATE_LIMIT_IP_HEADER = os.environ.get("RATE_LIMIT_IP_HEADER", "")   # behind a proxy, e.g. HTTP_X_FORWARDED_FOR
+RATE_LIMIT_TRUSTED_PROXIES = int(os.environ.get("RATE_LIMIT_TRUSTED_PROXIES", "1"))   # proxies of ours appending to it
+SECURE_CONTENT_TYPE_NOSNIFF = True  # X-Content-Type-Options: nosniff
+SECURE_REFERRER_POLICY = "no-referrer"
+if _env_bool("SECURE_PROXY_SSL"):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # Application definition
@@ -250,11 +279,16 @@ DATABASES = {
 # Local memory is per process; fine for runserver. With several worker
 # processes, point both at a shared backend (Redis) so a write invalidates
 # every worker's copy (docs/PERFORMANCE.md §9).
+# REDIS_URL (e.g. redis://127.0.0.1:6379/1, needs `uv add redis`) makes the default cache
+# shared by all workers: rate-limit counters and the layer versions that invalidate the
+# GeoJSON caches then agree everywhere.
+_REDIS_URL = os.environ.get("REDIS_URL", "")
 CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "crosstwin-default",
-    },
+    "default": (
+        {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": _REDIS_URL, "KEY_PREFIX": "crosstwin"}
+        if _REDIS_URL else
+        {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "crosstwin-default"}
+    ),
     # Map GeoJSON responses (mainMap/views.py::model_geojson). Entries can be
     # several MB, so this cache is kept small.
     "geojson": {
@@ -346,7 +380,14 @@ OGC_API = {
     "LICENSE_URL": os.environ.get("OGC_API_LICENSE_URL", "https://creativecommons.org/licenses/by/4.0/"),
     "TERMS_URL": os.environ.get("OGC_API_TERMS_URL", "https://creativecommons.org/licenses/by/4.0/"),
     "LANGUAGE": os.environ.get("OGC_API_LANGUAGE", "en-US"),
+    # CORS for /ogc/ (ogcapi/urls.py): no credentials; origins "*" (open data API) or a whitelist.
     "CORS": os.environ.get("OGC_API_CORS", "true").lower() == "true",
+    "CORS_ORIGINS": _env_list("OGC_API_CORS_ORIGINS") or ["*"],
+    # Rate limits per client address (core/ratelimit.py; staff exempt). "<count>/<n><unit>", empty = off.
+    # PROCESSES: the open what-if executions (they run calculations); DEFAULT: every other /ogc/ request.
+    "RATE_PROCESSES": os.environ.get("OGC_API_RATE_PROCESSES", "30/m"),
+    "RATE_DEFAULT": os.environ.get("OGC_API_RATE_DEFAULT", "600/m"),
+    "TOKEN_DAYS": int(os.environ.get("OGC_API_TOKEN_DAYS", "90")),   # default life of `ogc_token create`
     "DEFAULT_ITEMS": int(os.environ.get("OGC_API_DEFAULT_ITEMS", "100")),
     "MAX_ITEMS": int(os.environ.get("OGC_API_MAX_ITEMS", "10000")),
     "LOG_LEVEL": os.environ.get("OGC_API_LOG_LEVEL", "WARNING"),

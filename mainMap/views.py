@@ -16,6 +16,7 @@ from .styles.rasterStyles import raster_display_name
 from core.editing import editable_keys, is_editable
 from .styles.layerStyles import FALLBACK_COLORS
 from .styles.overrides import vector_overrides, vector_style
+from core.http import problem
 
 
 # Ordered from most specific to least — first match wins
@@ -178,7 +179,7 @@ def admin_unit_at_point(request):
         lng = float(request.GET.get('lng'))
         lat = float(request.GET.get('lat'))
     except (TypeError, ValueError):
-        return JsonResponse({'error': 'lng and lat query params are required'}, status=400)
+        return problem(400, 'lng and lat query params are required')
 
     level, unit = resolve_admin_unit_at_point(lng, lat)
     if unit is None:
@@ -434,8 +435,9 @@ def climate_effects(request):
 
 
 # ── GeoJSON endpoint tuning (docs/PERFORMANCE.md §1) ─────────────────────────
-# 6 decimal places of a degree is ~10 cm, well below one screen pixel at any
-# zoom Mapbox renders; PostGIS's default of 9 only makes the payload bigger.
+# 5 decimal places of a degree is ~1.1 m (latitude; ~0.7 m east-west at 52 N): under
+# 2 screen pixels up to zoom 18, so vertex snapping only shows when zoomed in further.
+# PostGIS's default of 9 only makes the payload bigger. /ogc/v1 keeps 7 (ogcapi/provider.py).
 GEOJSON_PRECISION = 5
 # Below this zoom, lines and polygons are simplified to about one screen pixel.
 GEOJSON_SIMPLIFY_BELOW_ZOOM = 14
@@ -587,7 +589,7 @@ def model_geojson(request, app_label, model_name):
         # key then change once per level instead of on every wheel tick.
         zoom = int(float(request.GET['zoom'])) if request.GET.get('zoom') else None
     except ValueError as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
+        return problem(400, str(exc))
 
     cache = get_cache(GEOJSON_CACHE_ALIAS)
     # 4 decimals, as the map sends them (Config.js COORD_DECIMALS)

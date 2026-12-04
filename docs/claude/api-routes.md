@@ -1,6 +1,8 @@
 <!-- Moved verbatim from .claude/CLAUDE.md on 2026-11-23. CLAUDE.md points here. -->
 
 > The `/map/*` routes (renamed from `/api/*`) are the map frontend's own endpoints, not a public API. The public, OpenAPI-described API is `/ogc/v1/` (see [ogc-api.md](ogc-api.md)).
+>
+> **Conventions of the `/map/*` and app JSON endpoints** (internal, unversioned, not covered by the NL API Strategie modules): WGS84 (EPSG:4326, lon/lat) in and out, `?bbox=minLng,minLat,maxLng,maxLat`, snake_case members, action URLs ending in `/`. Errors are RFC 9457 problem details (`application/problem+json`: `type`, `title`, `status`, `detail`) built by `core/http.py::problem`, which also repeats `detail` as `error`; never a 200 with an error, with one exception: the info endpoints (`solweig/info/`) report an unusable view as a normal state in the 200 body. JS reads errors through `core/static/js/Http.js` (`CrossTwinHttp.readJson`). HTMX endpoints answer HTML partials.
 
 # API routes
 

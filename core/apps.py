@@ -8,6 +8,7 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         import core.signals  # activates the auto-export
+        import core.checks  # noqa: F401  registers the `check --deploy` checks
 
         # Keep the server's print() lines for the map's console feed
         # (core/console.py, shown under the map loader).

@@ -72,6 +72,15 @@ class JobTests(OgcApiTestCase):
     def test_anonymous_cannot_delete_a_job(self):
         self.assertEqual(self.client.delete('/ogc/v1/jobs/abc').status_code, 401)
 
+    def test_job_list_and_status_are_staff_only(self):
+        # A job row stores its inputs and the submitting user.
+        for path in ('/ogc/v1/jobs', '/ogc/v1/jobs/abc', '/ogc/v1/jobs/abc/results'):
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+        client = Client()
+        client.force_login(self.plain)
+        self.assertEqual(client.get('/ogc/v1/jobs').status_code, 403)
+        self.assertEqual(self.staff_client().get('/ogc/v1/jobs').status_code, 200)
+
     def test_what_if_stays_open_and_leaves_no_job(self):
         with connection.cursor() as cur:
             cur.execute('SELECT count(*) FROM jobs')

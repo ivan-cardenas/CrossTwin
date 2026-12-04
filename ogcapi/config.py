@@ -19,7 +19,7 @@ DEFAULT_OPENAPI = GENERATED_DIR / 'openapi.json'
 
 # Version of the published OGC API (not of pygeoapi). Gives the /ogc/v1 prefix
 # via ``url_prefix: 'v{api_major}'`` and the ``API-Version`` response header.
-API_VERSION = '1.0.0'
+API_VERSION = '1.1.0'   # semantic version, history in docs/API_CHANGELOG.md
 
 
 def base_config(base_url=None):

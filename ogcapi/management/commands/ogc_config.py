@@ -22,6 +22,9 @@ from ogcapi import catalogue, naming
 from ogcapi.config import API_VERSION, DEFAULT_CONFIG, DEFAULT_OPENAPI, base_config
 
 CRS84 = 'http://www.opengis.net/def/crs/OGC/1.3/CRS84'
+# CRSs offered next to the storage CRS (RD New): WGS84 lat/lon, Web Mercator and
+# ETRS89 (EPSG:4258, the CRS the NL API Strategie API-39 prefers).
+EXTRA_CRS = (4326, 3857, 4258)
 TILE_ZOOM = (0, 20)   # vector tiles are cut on the fly (ST_AsMVT) for these zoom levels
 
 
@@ -68,7 +71,7 @@ def feature_resource(key, model, extent):
     geom = geometry_field(model)
     srid = geom.srid
     crs_list = [CRS84, epsg_uri(srid)] + [
-        epsg_uri(c) for c in (4326, 3857) if c != srid]
+        epsg_uri(c) for c in EXTRA_CRS if c != srid]
     title = capfirst(str(model._meta.verbose_name_plural))
     description = first_paragraph(model) or title
     provider = {
@@ -190,7 +193,9 @@ class Command(BaseCommand):
         with open(out, encoding='utf8') as fh:
             live = yaml_load(fh)
         validate_config(live)
-        oas = get_oas(live)
+        from ogcapi import openapi_fix
+        from ogcapi.processes import WRITE_PROCESS_IDS
+        oas = openapi_fix.apply(get_oas(live), WRITE_PROCESS_IDS)
         oas_path = out_dir / Path(DEFAULT_OPENAPI).name
         with open(oas_path, 'w', encoding='utf8') as fh:
             json.dump(oas, fh, sort_keys=True, indent=1)

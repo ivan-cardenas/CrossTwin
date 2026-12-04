@@ -22,6 +22,48 @@ AMS_LONLAT = [(4.85, 52.35), (4.95, 52.35), (4.95, 52.40), (4.85, 52.40), (4.85,
 AMS_AREA_KM2 = (30, 45)
 
 
+def _login_staff(client):
+    """The importer is staff-only (importer/auth.py)."""
+    from django.contrib.auth import get_user_model
+
+    user = get_user_model().objects.create_user("importer-staff", password="x", is_staff=True)
+    client.force_login(user)
+    return user
+
+
+class ImporterAccessTests(TestCase):
+    """Anonymous and non-staff users never reach an importer view."""
+
+    PAGES = ("importer:upload_geodata", "importer:external_data")
+    JSON_ENDPOINTS = ("importer:admin_areas_geojson", "importer:start_external_import")
+
+    def test_anonymous_pages_redirect_to_login(self):
+        for name in self.PAGES:
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 302, name)
+            self.assertIn("/accounts/login/", response["Location"], name)
+
+    def test_anonymous_json_endpoints_answer_401(self):
+        for name in self.JSON_ENDPOINTS:
+            for method in (self.client.get, self.client.post):
+                response = method(reverse(name))
+                self.assertEqual(response.status_code, 401, name)
+                self.assertIn("error", response.json())
+
+    def test_non_staff_json_endpoints_answer_403(self):
+        from django.contrib.auth import get_user_model
+
+        self.client.force_login(get_user_model().objects.create_user("plain", password="x"))
+        for name in self.JSON_ENDPOINTS:
+            self.assertEqual(self.client.post(reverse(name)).status_code, 403, name)
+        self.assertEqual(self.client.get(reverse("importer:external_data")).status_code, 302)
+
+    def test_staff_reaches_the_pages(self):
+        _login_staff(self.client)
+        for name in self.PAGES:
+            self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
+
+
 def _wgs84_frame(polygon_type=ShapelyPolygon, crs="EPSG:4326"):
     return gpd.GeoDataFrame({"name": ["x"]}, geometry=[polygon_type(AMS_LONLAT)], crs=crs)
 
@@ -243,6 +285,9 @@ class AdminAreasGeojsonTests(TestCase):
         cls.district = make_district(city=cls.city, districtName="Centrum")
         cls.neighborhood = make_neighborhood(district=cls.district, neighborhoodName="Roombeek")
 
+    def setUp(self):
+        _login_staff(self.client)
+
     def _get(self, level=None):
         url = reverse("importer:admin_areas_geojson")
         return self.client.get(url, {"level": level} if level else {})
@@ -372,6 +417,7 @@ class KNMIWbgtCatalogTests(TestCase):
 
     def test_import_page_lists_knmi_source(self):
         # A source missing from SOURCE_INFO used to raise KeyError while rendering (B19).
+        _login_staff(self.client)
         response = self.client.get(reverse("importer:external_data"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Wet Bulb Globe Temperature (KNMI, latest)")

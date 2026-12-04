@@ -16,6 +16,7 @@ import logging
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
+from core.http import problem
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def _params(data):
 
 
 def _error(message, status=400):
-    return JsonResponse({"error": message}, status=status)
+    return problem(status, message)
 
 
 def _dsm_json(dsm):

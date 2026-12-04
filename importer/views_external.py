@@ -22,6 +22,7 @@ from .external_catalog import (
 )
 from .external_data import import_dataset
 from .console import say   # same console format as the upload wizard
+from core.http import problem
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,7 @@ def start_external_import(request):
         body = json.loads(request.body)
     except json.JSONDecodeError:
         say("ERROR", "External import: request body is not valid JSON")
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+        return problem(400, "Invalid JSON")
 
     selected_keys = body.get("datasets", [])
     bbox = body.get("bbox", None)
@@ -203,12 +204,12 @@ def start_external_import(request):
 
     if not selected_keys:
         say("ERROR", "External import: no datasets selected")
-        return JsonResponse({"error": "No datasets selected."}, status=400)
+        return problem(400, "No datasets selected.")
 
     invalid = [k for k in selected_keys if k not in CATALOG_BY_KEY]
     if invalid:
         say("ERROR", f"External import: unknown dataset(s) {', '.join(invalid)}")
-        return JsonResponse({"error": f"Unknown datasets: {', '.join(invalid)}"}, status=400)
+        return problem(400, f"Unknown datasets: {', '.join(invalid)}")
     selected_keys = _order_import_first(selected_keys)   # e.g. the DSM before the buildings
 
     say("fetch", f"External import of {len(selected_keys)} dataset(s): {', '.join(selected_keys)}")

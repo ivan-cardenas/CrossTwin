@@ -18,9 +18,11 @@ import json
 import logging
 from datetime import datetime
 
-from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET, require_POST
+
+from core.http import problem
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +175,7 @@ def _run_context(request, run):
 
 
 def _bad(message):
-    return HttpResponseBadRequest(message, content_type="text/plain; charset=utf-8")
+    return problem(400, message)
 
 
 def _when(value, heat, bbox):

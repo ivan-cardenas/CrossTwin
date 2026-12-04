@@ -1,6 +1,8 @@
 from django.shortcuts import render
 from django.http import JsonResponse
 
+from core.http import problem
+
 from administrative.admin_units import resolve_admin_unit, ADMIN_LEVELS
 from administrative.calculations.population import DEFAULT_SCENARIO, get_population, is_extrapolated, population_params
 from mainMap.styles.layerStyles import (BUILDING_TYPE_COLORS, BUILDING_TYPE_LABELS, DEGURBA_COLORS,
@@ -308,8 +310,9 @@ def builtup_indicators_json(request, level, location, year):
     """JSON endpoint for programmatic access to built-up indicators."""
     data = _get_adminUnit_data(level, location, year)
     if data is None:
-        return JsonResponse({'error': 'Administrative unit not found', 'using_mock': True,
-                             'indicators': _build_indicators(MOCK_DATA)})
+        # 404 problem details; the demo indicators ride along as extra members (using_mock).
+        return problem(404, 'Administrative unit not found', using_mock=True,
+                       indicators=_build_indicators(MOCK_DATA))
 
     name_field = ADMIN_LEVELS.get(level, (None, None))[1]
     name = getattr(data['adminUnit'], name_field, None) if name_field else str(data['adminUnit'])

@@ -473,8 +473,9 @@ def unserved_homes(request):
     buffer; the complement of UsersLocation.populationServed), as WGS84
     GeoJSON points. `?bbox=minLng,minLat,maxLng,maxLat` limits it to the view.
     """
-    from django.http import HttpResponse, HttpResponseBadRequest
+    from django.http import HttpResponse
 
+    from core.http import problem
     from mainMap.views import _parse_bbox
     from .calculations.users import unserved_properties
 
@@ -483,5 +484,5 @@ def unserved_homes(request):
         try:
             bbox = _parse_bbox(request.GET['bbox'])
         except ValueError as exc:
-            return HttpResponseBadRequest(str(exc))
+            return problem(400, exc)
     return HttpResponse(unserved_properties(bbox), content_type='application/json')

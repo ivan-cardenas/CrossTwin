@@ -6,6 +6,7 @@ from django.test.utils import CaptureQueriesContext
 from administrative.models import Province
 from core.utils import VECTOR_REGISTRY
 from ogcapi import naming
+from ogcapi.config import API_VERSION
 from ogcapi.management.commands.ogc_config import is_filtered_proxy
 from ogcapi.tests.base import OgcApiTestCase
 
@@ -35,7 +36,7 @@ class CommonTests(OgcApiTestCase):
     def test_landing_page_and_version_header(self):
         r, body = self.get_json('')
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r['API-Version'], '1.0.0')
+        self.assertEqual(r['API-Version'], API_VERSION)
         rels = {link['rel'] for link in body['links']}
         self.assertTrue({'self', 'conformance', 'data', 'service-desc'} <= rels)
 

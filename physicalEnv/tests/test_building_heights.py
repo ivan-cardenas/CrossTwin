@@ -123,8 +123,11 @@ class ImportFirstTests(TestCase):
         self.assertTrue(_import_first_status()["pdok_buildings"]["present"])
 
     def test_page_shows_the_notice(self, _cog):
+        from django.contrib.auth import get_user_model
         from django.urls import reverse
 
+        # The importer is staff-only (importer/auth.py).
+        self.client.force_login(get_user_model().objects.create_user("bh-staff", password="x", is_staff=True))
         response = self.client.get(reverse("importer:external_data"))
         self.assertContains(response, "Import first:")
 

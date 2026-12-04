@@ -19,15 +19,67 @@ from rio_tiler.models import ImageData
 import numpy as np
 from starlette.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="Raster TiTiler")
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+from starlette.responses import JSONResponse
+
+DEBUG = os.environ.get("DEBUG", "False").lower() == "true"
+
+# Interactive docs and the OpenAPI document only in development: in production
+# the tile service is an implementation detail behind the Django proxy.
+app = FastAPI(
+    title="Raster TiTiler",
+    docs_url="/docs" if DEBUG else None,
+    redoc_url="/redoc" if DEBUG else None,
+    openapi_url="/openapi.json" if DEBUG else None,
+)
+
+# Tiles are public map data (NL API Strategie 3.7.2: a wildcard is acceptable for
+# open APIs) but the service takes no credentials, so never allow them. Set
+# TITILER_CORS_ORIGINS (comma-separated) to restrict it to the Django origin.
+_cors_origins = [
+    o.strip() for o in os.environ.get("TITILER_CORS_ORIGINS", "*").split(",") if o.strip()
+] or ["*"]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify your Django domain
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "HEAD", "OPTIONS"],
     allow_headers=["*"],
 )
+
+# `?url=file://<path>` may only point into the COG export folder (core/rasterOperations.py::
+# COG_DIRECTORY, <repo>/cogs) or the folders in TITILER_ALLOWED_ROOTS (os.pathsep-separated).
+# Without this any client could make TiTiler open any raster file on the server.
+_ALLOWED_ROOTS = [Path(__file__).resolve().parent / "cogs"] + [
+    Path(p) for p in os.environ.get("TITILER_ALLOWED_ROOTS", "").split(os.pathsep) if p
+]
+_ALLOWED_ROOTS = [r.resolve() for r in _ALLOWED_ROOTS]
+
+
+def _url_allowed(value: str) -> bool:
+    parsed = urlparse(value)
+    if parsed.scheme not in ("file", ""):
+        return False  # http(s)/s3 sources would turn TiTiler into an open proxy
+    raw = unquote(parsed.path if parsed.scheme == "file" else value)
+    if len(raw) > 2 and raw[0] == "/" and raw[2] == ":":  # file:///C:/x -> C:/x
+        raw = raw[1:]
+    try:
+        target = Path(raw).resolve()
+    except (OSError, ValueError):
+        return False
+    return any(target == root or root in target.parents for root in _ALLOWED_ROOTS)
+
+
+@app.middleware("http")
+async def restrict_source_url(request, call_next):
+    value = request.query_params.get("url")
+    if value is not None and not _url_allowed(value):
+        return JSONResponse({"detail": "Source url is outside the allowed raster folders."}, status_code=403)
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def cache_versioned_tiles(request, call_next):

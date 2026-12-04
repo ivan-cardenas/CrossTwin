@@ -33,6 +33,7 @@ from .calculations.indicators import (
     calculate_affordability,
     calculate_modelled_price,
 )
+from core.http import problem
 
 
 # -- shared helper ------------------------------------------------------------
@@ -551,8 +552,9 @@ def housing_indicators_json(request, level, location, year):
     """JSON endpoint for programmatic access to housing indicators."""
     data = _get_adminUnit_data(level, location, year)
     if data is None:
-        return JsonResponse({'error': 'Administrative unit not found', 'using_mock': True,
-                             'indicators': _build_indicators(MOCK_DATA, year=year)})
+        # 404 problem details; the demo indicators ride along as extra members (using_mock).
+        return problem(404, 'Administrative unit not found', using_mock=True,
+                       indicators=_build_indicators(MOCK_DATA, year=year))
 
     name_field = ADMIN_LEVELS.get(level, (None, None))[1]
     name = getattr(data['adminUnit'], name_field, None) if name_field else str(data['adminUnit'])
@@ -604,15 +606,15 @@ def price_model_fit(request):
     from .calculations import price_model
 
     if not request.user.is_staff:
-        return JsonResponse({'error': 'Log in as a staff user to fit the price model.'}, status=403)
+        return problem(403, 'Log in as a staff user to fit the price model.')
     exploratory = request.POST.get('mode') == 'exploratory'   # no controls, small minimum, stored but not applied
     try:
         summary = price_model_fit_summary(exploratory)
     except price_model.PriceModelError as exc:
-        return JsonResponse({'error': str(exc)}, status=409)
+        return problem(409, str(exc))
     except Exception:
         logging.getLogger(__name__).exception('Price model fit failed')
-        return JsonResponse({'error': 'The fit failed; see the server log.'}, status=500)
+        return problem(500, 'The fit failed; see the server log.')
     return JsonResponse(summary)
 
 
@@ -626,14 +628,14 @@ def price_model_refreeze(request):
     from .calculations import postcode_woz
 
     if not request.user.is_staff:
-        return JsonResponse({'error': 'Log in as a staff user to freeze the baselines.'}, status=403)
+        return problem(403, 'Log in as a staff user to freeze the baselines.')
     try:
         rows = postcode_woz.prepare(refreeze=True)
     except ValueError as exc:
-        return JsonResponse({'error': str(exc)}, status=409)
+        return problem(409, str(exc))
     except Exception:
         logging.getLogger(__name__).exception('Re-freezing the baselines failed')
-        return JsonResponse({'error': 'Freezing the baselines failed; see the server log.'}, status=500)
+        return problem(500, 'Freezing the baselines failed; see the server log.')
     return JsonResponse({'message': f'Baselines frozen again for {len(rows)} postcode areas. Fit the price model next.'})
 
 
@@ -641,14 +643,14 @@ def price_model_refreeze(request):
 def price_model_reprice(request):
     """Reprice every dwelling with the active fit, e.g. after a new WOZ year was imported (staff)."""
     if not request.user.is_staff:
-        return JsonResponse({'error': 'Log in as a staff user to reprice the dwellings.'}, status=403)
+        return problem(403, 'Log in as a staff user to reprice the dwellings.')
     try:
         summary = price_model_reprice_summary()
     except ValueError as exc:
-        return JsonResponse({'error': str(exc)}, status=409)
+        return problem(409, str(exc))
     except Exception:
         logging.getLogger(__name__).exception('Repricing failed')
-        return JsonResponse({'error': 'The repricing failed; see the server log.'}, status=500)
+        return problem(500, 'The repricing failed; see the server log.')
     return JsonResponse(summary)
 
 
@@ -661,17 +663,17 @@ def tenure_assign(request):
     from .calculations import chain, tenure
 
     if not request.user.is_staff:
-        return JsonResponse({'error': 'Log in as a staff user to assign the tenure.'}, status=403)
+        return problem(403, 'Log in as a staff user to assign the tenure.')
     try:
         seed = int(request.POST.get('seed') or chain.TENURE_SEED)
         city = int(request.POST['city']) if request.POST.get('city') else None
     except ValueError:
-        return JsonResponse({'error': 'The seed and the city must be whole numbers.'}, status=400)
+        return problem(400, 'The seed and the city must be whole numbers.')
     try:
         result = tenure.assign_tenure(city_id=city, seed=seed)
     except Exception:
         logging.getLogger(__name__).exception('Tenure assignment failed')
-        return JsonResponse({'error': 'The tenure assignment failed; see the server log.'}, status=500)
+        return problem(500, 'The tenure assignment failed; see the server log.')
     message = (f"{result['rented']} of {result['dwellings']} dwellings rented, {result['owner']} owner-occupied"
                f" (seed {result['seed']}).")
     if result['area_scaled']:

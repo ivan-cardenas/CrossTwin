@@ -113,7 +113,7 @@
       fetch(btn.dataset.priceModelUrl, { method: 'POST', body, headers: { 'X-CSRFToken': decodeURIComponent(token) } })
         .then(r => r.json().then(data => ({ ok: r.ok, data })))
         .then(({ ok, data }) => {
-          if (!ok) throw new Error(data.error || 'Failed');
+          if (!ok) throw new Error(data.detail || data.error || 'Failed');
           if (data.message) { if (status) status.textContent = data.message; return; }
           if (status) status.textContent = data.exploratory
             ? 'Exploratory fit ' + data.id + ' stored (n = ' + data.n + ', ' + data.terms_kept + ' of ' + data.terms_candidates + ' terms, Moran p ' + data.morans_p.toFixed(3) + '): not applied, not interpretable.'

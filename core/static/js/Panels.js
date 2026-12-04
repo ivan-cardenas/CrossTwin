@@ -330,7 +330,7 @@ async function climateRunPost(url, body) {
       const error = document.createElement('div');
       error.className = 'climate-run-error';
       error.setAttribute('role', 'alert');
-      error.textContent = text || `Error ${response.status}`;
+      error.textContent = window.CrossTwinHttp.messageFromText(text, response.status);
       target.replaceChildren(error);
     }
     return null;

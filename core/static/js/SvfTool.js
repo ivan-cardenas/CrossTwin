@@ -70,11 +70,8 @@
       return p;
     }
 
-    async function readJson(response) {
-      let data = {};
-      try { data = await response.json(); } catch (e) { /* non-JSON error page */ }
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      return data;
+    function readJson(response) {
+      return window.CrossTwinHttp.readJson(response);
     }
 
     // ---- view info -------------------------------------------------------

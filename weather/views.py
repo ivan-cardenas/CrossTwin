@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404
 
 from core.cache import get_cache
 from .models import WMSLayer
+from core.http import problem
 
 # One HTTP session for every upstream WMS call. requests.get() opens a new
 # TCP + TLS connection per call; a shared session keeps connections alive,
@@ -164,7 +165,7 @@ def wms_time_steps(request, wms_name):
     try:
         layer = WMSLayer.objects.get(name=wms_name, has_time_dimension=True)
     except WMSLayer.DoesNotExist:
-        return JsonResponse({'error': 'Animated WMS layer not found'}, status=404)
+        return problem(404, 'Animated WMS layer not found')
 
     cache_key = f'wms_capabilities_{layer.name}'
     stale_cache_key = f'wms_capabilities_stale_{layer.name}'
@@ -196,7 +197,7 @@ def wms_time_steps(request, wms_name):
 
     times = _last_n_time_steps(dimension_text, layer.time_frame_count)
     if not times:
-        return JsonResponse({'error': 'No time steps resolved'}, status=404)
+        return problem(404, 'No time steps resolved')
 
     return JsonResponse({'times': times, 'default': times[-1]})
 
@@ -302,15 +303,15 @@ def live_weather(request):
         lat = float(request.GET["lat"])
         lng = float(request.GET["lng"])
     except (KeyError, ValueError):
-        return JsonResponse({"error": "Give lat and lng."}, status=400)
+        return problem(400, "Give lat and lng.")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-        return JsonResponse({"error": "lat/lng out of range."}, status=400)
+        return problem(400, "lat/lng out of range.")
     if not enabled():
-        return JsonResponse({"error": "Live weather is turned off."}, status=503)
+        return problem(503, "Live weather is turned off.")
     try:
         values = current_weather(lat, lng)
     except LiveWeatherError as e:
-        return JsonResponse({"error": str(e)}, status=502)
+        return problem(502, str(e))
     response = JsonResponse(values)
     response["Cache-Control"] = "private, max-age=300"
     return response
