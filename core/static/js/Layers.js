@@ -4,18 +4,31 @@
 // ============================================================
 
 let loaderTimeout = null;
+let loaderUsers = 0;   // overlapping loads share one indicator
 
 /**
- * Show/hide loading indicator
+ * Show/hide loading indicator. Calls are counted: with several layers loading
+ * at once, the indicator hides only when the last one finishes (an earlier
+ * pending show-timer used to be overwritten, then fire after everything had
+ * loaded and leave "Loading features..." stuck on screen).
  */
 function showLoader(show) {
   const loader = document.getElementById('map-loader');
   if (!loader) return;
 
   if (show) {
-    loaderTimeout = setTimeout(() => loader.classList.add('visible'), LOADER_SHOW_DELAY_MS);
+    loaderUsers += 1;
+    if (loaderTimeout === null) {
+      loaderTimeout = setTimeout(() => {
+        loaderTimeout = null;
+        loader.classList.add('visible');
+      }, LOADER_SHOW_DELAY_MS);
+    }
   } else {
+    loaderUsers = Math.max(0, loaderUsers - 1);
+    if (loaderUsers > 0) return;
     clearTimeout(loaderTimeout);
+    loaderTimeout = null;
     loader.classList.remove('visible');
   }
 }
