@@ -986,3 +986,25 @@ class ControlRowsTests(SimpleTestCase):
     def test_a_fit_without_controls_lists_none_as_dropped(self):
         model = PriceModel(spec={"controls": [], "dropped_controls": list(price_model.CONTROLS), "controls_requested": False}, coefficients={})
         self.assertEqual(views._control_rows(model), ([], []))
+
+
+class ResponseCurveTests(SimpleTestCase):
+    """chain.response_curve: the stored equation drawn, one variable at a time."""
+
+    PREDICTION = {"form": "log1p", "terms": {"walk:supermarket": 0.5}, "controls": {"buildingAge": -0.004},
+                  "control_means": {"buildingAge": 40.0}}
+
+    def test_term_curve_is_zero_at_score_zero_and_bends_with_log1p(self):
+        curve = dict(chain.response_curve(self.PREDICTION, "walk:supermarket"))
+        self.assertEqual(curve[0], 0.0)
+        self.assertAlmostEqual(curve[100], (math.exp(0.5 * math.log1p(100)) - 1) * 100, places=6)
+        self.assertGreater(curve[10] - curve[0], curve[100] - curve[90])   # concave: log1p
+
+    def test_age_curve_is_zero_at_the_mean_age(self):
+        curve = dict(chain.response_curve(self.PREDICTION, "buildingAge"))
+        self.assertAlmostEqual(curve[40], 0.0, places=9)
+        self.assertAlmostEqual(curve[100], (math.exp(-0.004 * 60) - 1) * 100, places=6)
+
+    def test_unknown_variable_has_no_curve(self):
+        self.assertEqual(chain.response_curve(self.PREDICTION, "walk:park"), [])
+        self.assertEqual(chain.response_curve({}, "buildingAge"), [])

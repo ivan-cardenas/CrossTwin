@@ -677,6 +677,35 @@ def age_price_factor(prediction, year, base_year):
     return math.exp(gamma * (year - base_year))
 
 
+CURVE_SCORE_STEP = 10      # response curve of an amenity term: score 0-100 in these steps
+CURVE_AGE_STEP, CURVE_AGE_MAX = 10, 150   # ... of the building age, years
+
+
+def response_curve(prediction, name):
+    """
+    [(x, % price change)] of one variable of the stored equation, the others held fixed (pure; no data needed).
+    An amenity term `name` ('walk:supermarket'): score 0-100 against a score of 0, through the fit's form T(A),
+        pct = (exp(beta (T(A) - T(0))) - 1) x 100.
+    The building age (BUILDING_AGE): years against the fit's mean age,
+        pct = (exp(gamma (age - mean_age)) - 1) x 100.
+    The equation is what the fit stored, so the curve shows its assumed shape (log1p bends, linear age does not),
+    not a check of the data. [] for a variable the fit does not have.
+    """
+    import math
+
+    form = prediction.get("form", "linear")
+    terms, controls = prediction.get("terms") or {}, prediction.get("controls") or {}
+    if name in terms and terms[name] is not None:
+        beta = terms[name]
+        return [(a, (math.exp(beta * (access_transform(a, form) - access_transform(0.0, form))) - 1.0) * 100.0)
+                for a in range(0, int(SCORE_MAX) + 1, CURVE_SCORE_STEP)]
+    if name == BUILDING_AGE and controls.get(name) is not None:
+        gamma = controls[name]
+        mean = (prediction.get("control_means") or {}).get(name, 0.0)
+        return [(a, (math.exp(gamma * (a - mean)) - 1.0) * 100.0) for a in range(0, CURVE_AGE_MAX + 1, CURVE_AGE_STEP)]
+    return []
+
+
 def log_price(prediction, access, controls, city, form=None):
     """
     ln of the modelled price before smearing: a + SUM beta T(A) + SUM gamma z + mu_c, from `prediction`

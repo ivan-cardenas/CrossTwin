@@ -298,6 +298,33 @@
       {% if indicators.mp_model.controls_dropped %}<div>Not used: {% for c in indicators.mp_model.controls_dropped %}{{ c.label }}{% if not forloop.last %}, {% endif %}{% endfor %} (too little data)</div>{% endif %}
     </details>
     {% endif %}
+    {% if indicators.mp_model.curves %}
+    <details class="pm-terms" style="font-size:10px; font-family:var(--font-mono);">
+      <summary>Response curves of the equation ({{ indicators.mp_model.curves|length }})</summary>
+      {% for c in indicators.mp_model.curves %}
+      {% with chart=c.chart %}
+      <figure class="price-chart">
+        <figcaption class="price-chart-caption">{{ c.label }} · price change % {{ c.reference }}</figcaption>
+        <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Price change in percent against {{ c.label }}">
+          {% for t in chart.y_ticks %}
+          <line class="pc-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+          <text class="pc-tick" x="{{ chart.left|add:'-6' }}" y="{{ t.y|add:'3' }}" text-anchor="end">{{ t.label }}</text>
+          {% endfor %}
+          {% for t in chart.x_ticks %}
+          <text class="pc-tick" x="{{ t.x }}" y="{{ chart.height|add:'-6' }}" text-anchor="middle">{{ t.label }}</text>
+          {% endfor %}
+          {% for s in chart.series %}
+          {% if s.path %}<path class="pc-line pc-{{ s.key }}" d="{{ s.path }}"/>{% endif %}
+          {% for d in s.dots %}<circle class="pc-dot pc-{{ s.key }}" cx="{{ d.cx }}" cy="{{ d.cy }}" r="2.5"><title>{{ c.x_unit }} {{ d.x }}: {{ d.y }} %</title></circle>{% endfor %}
+          {% endfor %}
+        </svg>
+        <div class="price-chart-legend"><span>x: {{ c.x_unit }}</span></div>
+      </figure>
+      {% endwith %}
+      {% endfor %}
+      <div>The curves are the stored equation, the other variables held fixed: they show the shape the fit assumes, not a check of it against the data.</div>
+    </details>
+    {% endif %}
     {% if indicators.mp_model.dropped %}
     <details class="pm-terms" style="font-size:10px; font-family:var(--font-mono);">
       <summary>Screened out ({{ indicators.mp_model.dropped|length }}): redundant, collinear or too little influence</summary>

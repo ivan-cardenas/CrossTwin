@@ -212,6 +212,23 @@ def _control_rows(model):
     return kept, dropped
 
 
+def _response_curves(model):
+    """Chart geometry of the stored equation's response curves: the building age, then each kept amenity term."""
+    from housing.calculations import charts
+
+    prediction = getattr(model, 'predictor', None) or {}
+    curves = []
+    names = [(chain.BUILDING_AGE, 'Building age', 'years', 'vs the fit\'s mean age')]
+    names += [(t['term'], f"{t['category']} ({t['mode']})", 'accessibility score', 'vs a score of 0')
+              for t in _screening_rows(model)[0]]
+    for name, label, x_unit, reference in names:
+        points = chain.response_curve(prediction, name)
+        chart = charts.line_chart([{'key': 'index', 'label': 'Price change, %', 'points': points}]) if points else None
+        if chart:
+            curves.append({'label': label, 'x_unit': x_unit, 'reference': reference, 'chart': chart})
+    return curves
+
+
 def _modelled_price_indicators(mp, hpi_factor=1.0):
     """The modelled-price card: stored mean, the what-if mean, the fit with its screened terms and the label."""
     model, summary = mp.get('model'), mp.get('summary') or {}
@@ -232,6 +249,7 @@ def _modelled_price_indicators(mp, hpi_factor=1.0):
             'excluded': len((model.spec or {}).get('excluded_low_coverage') or []),
             'candidates': screening.get('candidates'), 'kept': kept, 'dropped': dropped,
             'controls': controls_kept, 'controls_dropped': controls_dropped,
+            'curves': _response_curves(model),
         }
     if model is None or not summary.get('priced'):
         return out
