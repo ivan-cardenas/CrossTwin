@@ -312,3 +312,22 @@ const TOUR_STEPS = [
     target: null,
   },
 ];
+
+// ── LAYER STACK (core/static/js/LayerStack.js) ───────────────────────────
+// The exploded "glass discs" view of the database layers in the current view.
+// Overall stack: one disc per lens in LAYER_STACK_GROUPS (bottom to top; its
+// layers are the catalog layers of that lens's apps, minus 'administrative'
+// except for the administrative lens itself). Group stack: one disc per layer
+// of the chosen lens. Colours are data colours (like legends), not theme tokens.
+const LAYER_STACK_GROUPS = [
+  { lens: 'physicalEnv',    color: '#9a6b4a' },
+  { lens: 'green',          color: '#2f9468' },
+  { lens: 'water',          color: '#3f6fb5' },
+  { lens: 'temperature',    color: '#d9534f' },
+  { lens: 'energy',         color: '#e8a23c' },
+  { lens: 'housing',        color: '#8e6bbf' },
+  { lens: 'builtup',        color: '#7b7f87' },
+  { lens: 'administrative', color: '#c0392b' },
+];
+const LAYER_STACK_MAX_DISCS = 12;       // a group with more layers shows the first ones
+const LAYER_STACK_FETCH_BATCH = 4;      // parallel layer downloads

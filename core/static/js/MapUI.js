@@ -29,17 +29,19 @@ function renderLayerList() {
   const editing = window.MAP_MODE === 'edit';
   let html = '';
 
-  for (const [appLabel, layers] of Object.entries(groups)) {
+  for (const [appLabel, appLayers] of Object.entries(groups)) {
     html += `<div class="app-group">
       <div class="app-group-header">${appLabel}</div>`;
 
-    layers.forEach(layer => {
+    // Row order = drawing order, top row on top (LayerOrder.js; drag the grip or Alt+Arrow).
+    LayerOrder.sortTopFirst(appLayers).forEach(layer => {
       const checked = layerVisibility[layer.key] !== false ? 'checked' : '';
       const legendIcon = getLayerLegendIcon(layer.geometry_type, layer.color);
 
       html += `
-        <div class="layer-item" id="layer-item-${layer.key}">
+        <div class="layer-item" id="layer-item-${layer.key}" data-order-key="${layer.key}">
           <div class="layer-info">
+            <button type="button" class="order-grip" title="Drag to reorder (drawing order). Keyboard: Alt+Up / Alt+Down" aria-label="Reorder ${layer.display_name}: drag, or press Alt and an arrow key"><span class="bi bi-grip-vertical" aria-hidden="true"></span></button>
             <input type="checkbox"
                    id="toggle-${layer.key}"
                    ${checked}

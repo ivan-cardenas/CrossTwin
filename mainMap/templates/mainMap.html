@@ -22,12 +22,14 @@
 <script src="{% static 'js/Advisors.js' %}"></script>
 <script src="{% static 'js/CityName.js' %}"></script>
 <script src="{% static 'js/Draggable.js' %}"></script>
+<script src="{% static 'js/LayerOrder.js' %}"></script>
 <script src="{% static 'js/MapUI.js' %}"></script>
 <script src="{% static 'js/Panels.js' %}"></script>
 <script src="{% static 'js/FacilityIcons.js' %}"></script>
 <script src="https://cdn.jsdelivr.net/npm/deck.gl@9.1.0/dist.min.js"></script>
 <script src="{% static 'js/Layers.js' %}"></script>
 <script src="{% static 'js/Raster3D.js' %}"></script>
+<script src="{% static 'js/LayerStack.js' %}"></script>
 <script src="{% static 'js/ConsoleFeed.js' %}"></script>
 <script src="{% static 'js/Editing.js' %}"></script>
 <script src="{% static 'js/LstTool.js' %}"></script>
@@ -535,6 +537,37 @@
       <p class="lst-card-hint" id="raster3d-status" role="status"></p>
     </div>
 
+    <!-- LAYER STACK — the view as an exploded pile of glass discs
+         (core/static/js/LayerStack.js, Config.js::LAYER_STACK), opened from the bottom bar. -->
+    <div class="layerstack" id="layerstack" hidden role="dialog" aria-label="Layer stack of the current view">
+      <div class="layerstack-bar">
+        <div class="layerstack-title">LAYER STACK</div>
+        <label class="layerstack-ctl">
+          <select class="layerstack-select" id="layerstack-group" aria-label="Layer group"></select>
+        </label>
+        <label class="layerstack-ctl"><span>Spacing</span>
+          <input class="year-slider" type="range" id="layerstack-gap" min="0" max="160" step="5" value="90">
+        </label>
+        <div class="layerstack-views" role="group" aria-label="Camera">
+          <button type="button" class="layerstack-chip" data-layerstack-view="iso" title="Isometric view">Iso</button>
+          <button type="button" class="layerstack-chip" data-layerstack-view="top" title="Straight down">Top</button>
+          <button type="button" class="layerstack-chip" data-layerstack-view="side" title="Edge on">Side</button>
+        </div>
+        <button type="button" class="layerstack-btn" id="layerstack-refresh" title="Render the current map view again" aria-label="Render the current map view again"><span class="bi bi-arrow-clockwise" aria-hidden="true"></span></button>
+        <button type="button" class="layerstack-btn" id="layerstack-close" aria-label="Close layer stack">✕</button>
+      </div>
+      <div class="layerstack-order-wrap" id="layerstack-order-wrap" hidden>
+        <div class="layerstack-order-title">Order · top first</div>
+        <ol class="layerstack-order" id="layerstack-order" aria-label="Disc order: drag a grip or press Alt and an arrow key"></ol>
+      </div>
+      <div class="layerstack-viewport" id="layerstack-viewport" tabindex="0"
+           aria-label="Drag to orbit, scroll to zoom, arrow keys to turn">
+        <div class="layerstack-scene" id="layerstack-scene"></div>
+      </div>
+      <p class="layerstack-status" id="layerstack-status" role="status"></p>
+      <p class="layerstack-credit">Drag to orbit · scroll to zoom · click a label to hide a layer</p>
+    </div>
+
     {% if user.is_staff %}
     <!-- NEIGHBOURHOOD GENERATOR — outline -> streets, plots, buildings
          (core/static/js/GeneratorTool.js, builtup/views_generator.py,
@@ -806,6 +839,10 @@
 
         <button class="mode-btn" id="btn-layers" aria-controls="layers-panel" title="Show or hide the layers panel">
           <span class="bi bi-layers" aria-hidden="true"></span> Layers
+        </button>
+
+        <button class="mode-btn" id="btn-layer-stack" aria-controls="layerstack" title="Show the current view as an exploded stack of layers">
+          <span class="bi bi-layers-half" aria-hidden="true"></span> Stack
         </button>
 
       </div>

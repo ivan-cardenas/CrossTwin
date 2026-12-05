@@ -201,6 +201,7 @@ async function addLayer(layerConfig, { fit = true } = {}) {
     map.on('mouseleave', clickLayerId, () => { map.getCanvas().style.cursor = ''; });
 
     console.log(`Layer "${key}" loaded with ${geojson.features.length} features`);
+    LayerOrder.applyToMap();   // a saved order puts it where the user placed it
     sync3DBuildings();
     updateIndicators();
 
@@ -625,6 +626,7 @@ async function addRasterLayerFromConfig(layerConfig, { fit = true } = {}) {
       config: layerConfig
     };
     if (legend) addRasterLegend(key, display_name, legend);
+    LayerOrder.applyToMap();
     console.log(`Raster layer "${key}" added`);
     updateIndicators();
   } catch (error) {
