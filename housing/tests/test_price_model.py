@@ -1008,3 +1008,12 @@ class ResponseCurveTests(SimpleTestCase):
     def test_unknown_variable_has_no_curve(self):
         self.assertEqual(chain.response_curve(self.PREDICTION, "walk:park"), [])
         self.assertEqual(chain.response_curve({}, "buildingAge"), [])
+        self.assertEqual(chain.response_curve(self.PREDICTION, "ses"), [])   # not in the fit
+
+    def test_every_control_of_the_fit_gets_a_curve_through_zero_at_its_mean(self):
+        prediction = {"form": "linear", "terms": {}, "controls": {"apartmentShare": 0.3, "energyLabel": 0.02, "ses": 0.1, "distCentre_km": -0.01},
+                      "control_means": {"apartmentShare": 0.5, "energyLabel": 5.0, "ses": 0.0, "distCentre_km": 6.0}}
+        for name in prediction["controls"]:
+            curve = chain.response_curve(prediction, name)
+            self.assertGreater(len(curve), 5, name)
+            self.assertTrue(any(abs(pct) < 1e-9 for _x, pct in curve), name)   # the mean lies on the grid

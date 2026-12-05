@@ -678,7 +678,16 @@ def age_price_factor(prediction, year, base_year):
 
 
 CURVE_SCORE_STEP = 10      # response curve of an amenity term: score 0-100 in these steps
-CURVE_AGE_STEP, CURVE_AGE_MAX = 10, 150   # ... of the building age, years
+# Range drawn for each control, (low, high, step), in the control's own unit: the plausible span of the variable, not a
+# fitted quantity (the fit stores the coefficient and the mean, not the range).
+CURVE_CONTROL_RANGES = {
+    BUILDING_AGE: (0, 150, 10),          # years
+    "apartmentShare": (0.0, 1.0, 0.1),   # share of dwellings
+    "rentalShare": (0.0, 1.0, 0.1),
+    "energyLabel": (1, 11, 1),           # ordinal G = 1 ... A++++ = 11
+    "ses": (-2.0, 2.0, 0.5),             # CBS standardised score
+    "distCentre_km": (0, 20, 2),
+}
 
 
 def response_curve(prediction, name):
@@ -686,10 +695,10 @@ def response_curve(prediction, name):
     [(x, % price change)] of one variable of the stored equation, the others held fixed (pure; no data needed).
     An amenity term `name` ('walk:supermarket'): score 0-100 against a score of 0, through the fit's form T(A),
         pct = (exp(beta (T(A) - T(0))) - 1) x 100.
-    The building age (BUILDING_AGE): years against the fit's mean age,
-        pct = (exp(gamma (age - mean_age)) - 1) x 100.
-    The equation is what the fit stored, so the curve shows its assumed shape (log1p bends, linear age does not),
-    not a check of the data. [] for a variable the fit does not have.
+    A control (BUILDING_AGE, apartmentShare, ...): its CURVE_CONTROL_RANGES against the fit's mean of it,
+        pct = (exp(gamma (z - mean_z)) - 1) x 100.
+    The equation is what the fit stored, so the curve shows its assumed shape (log1p bends, a control is always a
+    straight line in ln price), not a check of the data. [] for a variable the fit does not have.
     """
     import math
 
@@ -699,10 +708,12 @@ def response_curve(prediction, name):
         beta = terms[name]
         return [(a, (math.exp(beta * (access_transform(a, form) - access_transform(0.0, form))) - 1.0) * 100.0)
                 for a in range(0, int(SCORE_MAX) + 1, CURVE_SCORE_STEP)]
-    if name == BUILDING_AGE and controls.get(name) is not None:
+    if name in controls and controls[name] is not None and name in CURVE_CONTROL_RANGES:
         gamma = controls[name]
         mean = (prediction.get("control_means") or {}).get(name, 0.0)
-        return [(a, (math.exp(gamma * (a - mean)) - 1.0) * 100.0) for a in range(0, CURVE_AGE_MAX + 1, CURVE_AGE_STEP)]
+        low, high, step = CURVE_CONTROL_RANGES[name]
+        n = int(round((high - low) / step))
+        return [(round(low + i * step, 6), (math.exp(gamma * (low + i * step - mean)) - 1.0) * 100.0) for i in range(n + 1)]
     return []
 
 
