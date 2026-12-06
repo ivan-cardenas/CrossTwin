@@ -203,8 +203,11 @@ def _control_rows(model):
         label, step, unit = CONTROL_STEPS.get(name, (name, 1.0, '+1'))
         info = coefficients.get(name) or {}
         beta = info.get('coef')
+        overlap = (spec.get('control_collinearity') or {}).get(name) or {}
         kept.append({'control': name, 'label': label, 'step': unit, 'beta': beta, 'p': info.get('p'),
-                     'effect_pct': None if beta is None else (math.exp(beta * step) - 1.0) * 100.0})
+                     'effect_pct': None if beta is None else (math.exp(beta * step) - 1.0) * 100.0,
+                     'vif': overlap.get('vif'), 'max_corr': overlap.get('max_corr'),
+                     'max_corr_term': (overlap.get('max_corr_term') or '').replace(':', ' ')})
     if spec.get('controls_requested', True):
         for name in spec.get('dropped_controls') or []:
             dropped.append({'control': name, 'label': CONTROL_STEPS.get(name, (name,))[0],
@@ -213,20 +216,36 @@ def _control_rows(model):
 
 
 def _response_curves(model):
-    """Chart geometry of the stored equation's response curves: every control of the fit, then each kept amenity term."""
+    """
+    Chart geometry of the stored equation's response curves: every control of the fit, then each kept amenity term.
+    With the fit's residual bands (fits made after they were stored) the curve runs over the measured range of the
+    variable and the data's band means are drawn as dots, at the curve plus the band's mean residual; older fits
+    get the curve alone over a default range.
+    """
     from housing.calculations import charts
 
     prediction = getattr(model, 'predictor', None) or {}
-    curves = []
+    bands = (model.spec or {}).get('residual_bands') or {}
     names = [(name, CONTROL_STEPS.get(name, (name,))[0], "the variable's own unit", "vs the fit's mean")
              for name in (prediction.get('controls') or {})]
     names += [(t['term'], f"{t['category']} ({t['mode']})", 'accessibility score', 'vs a score of 0')
               for t in _screening_rows(model)[0]]
+    curves = []
     for name, label, x_unit, reference in names:
-        points = chain.response_curve(prediction, name)
-        chart = charts.line_chart([{'key': 'index', 'label': 'Price change, %', 'points': points}]) if points else None
+        band = bands.get(name) or []
+        bounds = (min(b['lo'] for b in band), max(b['hi'] for b in band)) if band else None
+        points = chain.response_curve(prediction, name, bounds)
+        if not points:
+            continue
+        series = [{'key': 'index', 'label': 'Equation', 'points': points, 'dots': False}]
+        data = chain.partial_residual_points(prediction, name, band)
+        if data:
+            series.append({'key': 'obs', 'label': 'Areas (band means)', 'points': data, 'line': False})
+        xs = [x for x, _ in points]
+        ticks = [round(xs[0] + (xs[-1] - xs[0]) * i / 4, 3) for i in range(5)]
+        chart = charts.line_chart(series, x_ticks=ticks)
         if chart:
-            curves.append({'label': label, 'x_unit': x_unit, 'reference': reference, 'chart': chart})
+            curves.append({'label': label, 'x_unit': x_unit, 'reference': reference, 'chart': chart, 'has_data': bool(data)})
     return curves
 
 
@@ -290,7 +309,7 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     The House Price Index chart shows chain.HPI_WINDOW_YEARS years centred on the scenario `year` (the map's
     year; the card's year slider sets it). The modelled prices follow the same index: stored price x
     chain.hpi_price_factor(curve, year, WOZ year of the active fit), DAG edge House_Price_Index -> Property, and
-    chain.age_price_factor (the buildings are older in `year`: the fit's building-age control).
+    chain.mean_age_factor (each building is as old in `year` as its own construction year says: the fit's building-age control).
 
     `mortgage_rate_override` (% per year, the slider; it starts at the historical rate of the year) only changes
     the monthly payment, recomputed as an annuity on the average recorded loan (chain.annuity_payment).
@@ -377,7 +396,8 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     fit = (data.get('modelled_price') or {}).get('model')
     hpi_factor = chain.hpi_price_factor(curve, year, fit.wozYear) if (curve and fit and year) else 1.0
     # buildings are older in the scenario year than in the fit's WOZ year (the age control of the fit)
-    age_factor = chain.age_price_factor(getattr(fit, 'predictor', None) or {}, year, fit.wozYear) if (fit and year) else 1.0
+    age_factor = (chain.mean_age_factor(getattr(fit, 'predictor', None) or {}, modelled_summary.get('by_year'), year, fit.wozYear)
+                  if (fit and year) else 1.0)
     modelled = _modelled_price_indicators(data.get('modelled_price') or {}, hpi_factor * age_factor)
 
     return {

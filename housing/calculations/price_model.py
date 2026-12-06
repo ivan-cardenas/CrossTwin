@@ -77,6 +77,8 @@ SPLINE_DF = 4
 SPLINE_FLAG_GAIN = 0.02              # the spline is flagged when its cross-validated R2 beats the stored form by this much
 MIN_CLUSTERS = 2                     # municipalities needed for municipality effects; clusters (municipalities, else PC4 areas) needed for clustered errors
 FEW_CLUSTERS = 10                    # below this the clustered errors are flagged as unreliable
+RESIDUAL_BANDS = 8                   # dwelling-weighted quantile bands of each variable for the residual diagnostic
+MIN_BAND_AREAS = 5                   # a band with fewer areas is not reported (its mean residual is noise)
 SEM_FULL_MAX_N = 500                 # spreg.ML_Error uses the dense log-determinant up to this many neighborhoods, the sparse LU beyond
 
 
@@ -389,6 +391,72 @@ def screen_terms(frame, candidates, controls, fixed_effects, clustered):
     return kept, report
 
 
+def _residuals(formula, data, coefficients):
+    """y - X beta of the stored fit on the log scale of the data (OLS or spatial error: the original, not the filtered, scale)."""
+    import numpy as np
+    import patsy
+
+    y, x = patsy.dmatrices(formula, data, return_type="dataframe")
+    beta = np.array([coefficients[_term_of(name) or name]["coef"] for name in x.columns])
+    return y.iloc[:, 0].to_numpy() - x.to_numpy() @ beta
+
+
+def residual_bands(values, residuals, weights, bands=RESIDUAL_BANDS, min_areas=MIN_BAND_AREAS):
+    """
+    The residual of the stored fit against one variable, in `bands` dwelling-weighted quantile bands (pure, deterministic).
+    Equal values are never split over two bands, so there can be fewer bands. Per band: {"lo", "hi", "x" (weighted mean
+    of the variable), "residual" (weighted mean residual, ln price), "n" (areas), "dwellings"}; bands with fewer than
+    `min_areas` areas are left out. A mean residual that moves with x means the equation's shape is wrong for the data.
+    """
+    import numpy as np
+
+    x, r, w = (np.asarray(a, dtype=float) for a in (values, residuals, weights))
+    if len(x) == 0 or w.sum() <= 0:
+        return []
+    order = np.argsort(x, kind="stable")
+    x, r, w = x[order], r[order], w[order]
+    before = (np.cumsum(w) - w) / w.sum()      # share of the dwellings below each area
+    _, group = np.unique(x, return_inverse=True)
+    start = np.full(group.max() + 1, np.inf)
+    np.minimum.at(start, group, before)        # a run of equal values takes the band where it starts
+    index = np.clip(np.floor(start[group] * bands + 1e-9).astype(int), 0, bands - 1)
+    out = []
+    for k in sorted(set(index.tolist())):
+        sel = index == k
+        if int(sel.sum()) < min_areas:
+            continue
+        out.append({"lo": _num(float(x[sel].min())), "hi": _num(float(x[sel].max())),
+                    "x": _num(float(np.average(x[sel], weights=w[sel]))),
+                    "residual": _num(float(np.average(r[sel], weights=w[sel]))),
+                    "n": int(sel.sum()), "dwellings": _num(float(w[sel].sum()), 1)})
+    return out
+
+
+def control_collinearity(frame, terms, controls):
+    """
+    How much each control overlaps with the amenity terms and the other controls (dwelling-weighted): its variance
+    inflation factor among all regressors, and its strongest correlation with a kept term. A control that the
+    accessibility terms mostly explain (e.g. distance to the centre) has a high VIF and a high correlation.
+    """
+    columns = [_col(t) for t in terms] + list(controls)
+    if len(columns) < 2:
+        return {c: {"vif": 1.0, "max_corr": None, "max_corr_term": None} for c in controls}
+    import numpy as np
+
+    corr = _weighted_corr(frame, columns)
+    try:
+        vif = np.diag(np.linalg.inv(corr))
+    except np.linalg.LinAlgError:
+        vif = np.full(len(columns), math.inf)
+    out = {}
+    for c in controls:
+        i = columns.index(c)
+        others = [(abs(float(corr[i, j])), terms[j]) for j in range(len(terms))]
+        best = max(others, default=(None, None))
+        out[c] = {"vif": _num(float(vif[i]), 3) if vif[i] > 0 else None, "max_corr": _num(best[0], 3), "max_corr_term": best[1]}
+    return out
+
+
 def _prediction(frame, data, formula, coefficients, controls, terms, form, fixed_effects):
     """
     What a dwelling's price is computed from, the same for the whole city: intercept, term betas, control
@@ -399,11 +467,8 @@ def _prediction(frame, data, formula, coefficients, controls, terms, form, fixed
     (OLS or spatial error).
     """
     import numpy as np
-    import patsy
 
-    y, x = patsy.dmatrices(formula, data, return_type="dataframe")
-    beta = np.array([coefficients[_term_of(name) or name]["coef"] for name in x.columns])
-    residual = y.iloc[:, 0].to_numpy() - x.to_numpy() @ beta
+    residual = _residuals(formula, data, coefficients)
     weights = frame["weight"].to_numpy(dtype=float)
     cities = {}
     if fixed_effects:
@@ -531,6 +596,10 @@ def fit_hedonic(rows, seed=MORAN_SEED, permutations=MORAN_PERMUTATIONS, use_cont
         screening[term]["beta"] = coefficients[term]["coef"]
         screening[term]["beta_no_controls"] = bare_coefficients[term]["coef"]
     kept_set = set(terms)
+    residual = _residuals(formula, data, coefficients)
+    weight = frame["weight"].to_numpy(dtype=float)
+    bands = {name: residual_bands(frame[column].to_numpy(dtype=float), residual, weight)
+             for name, column in [*((c, c) for c in controls), *((t, _col(t)) for t in terms)]}
     return {
         "design": "cross_section",
         "form": form,
@@ -560,6 +629,10 @@ def fit_hedonic(rows, seed=MORAN_SEED, permutations=MORAN_PERMUTATIONS, use_cont
             "spatial_error": "lambda by ML (spreg.ML_Error, unweighted); coefficients by WLS on the filtered data",
             "alpha": MORAN_ALPHA,
             "exploratory": bool(exploratory), "controls_requested": bool(use_controls),
+            "residual_bands": bands,
+            "residual_bands_rule": f"{RESIDUAL_BANDS} dwelling-weighted quantile bands, at least {MIN_BAND_AREAS} areas each; "
+                                   "residual = ln price - X beta of the stored fit",
+            "control_collinearity": control_collinearity(frame, terms, controls),
             "libraries": {name: metadata.version(name) for name in ("statsmodels", "libpysal", "esda", "spreg", "numpy", "pandas")},
         },
         "method": f"{chain.PRICE_METHOD}; {model_name}, {form}, {len(terms)} of {len(candidates)} terms"

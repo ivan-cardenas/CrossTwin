@@ -288,10 +288,10 @@
     <details class="pm-terms" style="font-size:10px; font-family:var(--font-mono);">
       <summary>Controls in the price ({{ indicators.mp_model.controls|length }})</summary>
       <table>
-        <thead><tr><th scope="col">Variable</th><th scope="col">Step</th><th scope="col">Price change</th><th scope="col">p</th></tr></thead>
+        <thead><tr><th scope="col">Variable</th><th scope="col">Step</th><th scope="col">Price change</th><th scope="col">p</th><th scope="col" title="Variance inflation factor among all variables of the fit: how much the others explain this one">VIF</th><th scope="col" title="Strongest correlation with an amenity term">Overlap with amenity</th></tr></thead>
         <tbody>
         {% for c in indicators.mp_model.controls %}
-          <tr><td>{{ c.label }}</td><td>{{ c.step }}</td><td>{{ c.effect_pct|floatformat:1 }}%</td><td>{{ c.p|floatformat:3 }}</td></tr>
+          <tr><td>{{ c.label }}</td><td>{{ c.step }}</td><td>{{ c.effect_pct|floatformat:1 }}%</td><td>{{ c.p|floatformat:3 }}</td><td>{{ c.vif|floatformat:1|default:"–" }}</td><td>{% if c.max_corr is not None %}r = {{ c.max_corr|floatformat:2 }} ({{ c.max_corr_term }}){% else %}–{% endif %}</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -318,11 +318,11 @@
           {% for d in s.dots %}<circle class="pc-dot pc-{{ s.key }}" cx="{{ d.cx }}" cy="{{ d.cy }}" r="2.5"><title>{{ c.x_unit }} {{ d.x }}: {{ d.y }} %</title></circle>{% endfor %}
           {% endfor %}
         </svg>
-        <div class="price-chart-legend"><span>x: {{ c.x_unit }}</span></div>
+        <div class="price-chart-legend"><span class="pc-key pc-index">Equation</span>{% if c.has_data %}<span class="pc-key pc-obs">Areas (band means)</span>{% endif %}<span>x: {{ c.x_unit }}</span></div>
       </figure>
       {% endwith %}
       {% endfor %}
-      <div>The curves are the stored equation, the other variables held fixed: they show the shape the fit assumes, not a check of it against the data.</div>
+      <div>The line is the stored equation with the other variables held fixed. The dots are the data: each is a band of areas, drawn at the equation plus the band's mean residual, so a dot away from the line means the equation's shape does not fit those areas.{% if not indicators.mp_model.curves.0.has_data %} This fit stores no residuals yet: fit the price model again to see the dots.{% endif %}</div>
     </details>
     {% endif %}
     {% if indicators.mp_model.dropped %}

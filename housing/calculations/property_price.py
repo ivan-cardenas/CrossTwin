@@ -178,7 +178,7 @@ def unit_summary(neighborhood_ids, postcode_prefix=None):
     `stored_mean` is the mean of Property.modelledPrice_EUR_per_sqm over the dwellings that have one,
     `level_mean` the mean CBS WOZ value per m2 of the same dwellings (what the model was calibrated on).
     """
-    from django.db.models import Avg, Count, Value
+    from django.db.models import Avg, Count, Sum, Value
     from django.db.models.functions import Replace, Upper
 
     from builtup.models import Property
@@ -208,9 +208,12 @@ def unit_summary(neighborhood_ids, postcode_prefix=None):
     inputs = postcode_inputs(per_code)
     counted = sum(n for c, n in per_code.items() if c in inputs)
     weighted = sum(inputs[c]["woz"] * n for c, n in per_code.items() if c in inputs)
+    # stored prices per construction year: the dashboard ages every building by its own year (chain.mean_age_factor)
+    by_year = [(row["building__constructionYear"], row["total"], row["n"]) for row in
+               dwellings.order_by().values("building__constructionYear").annotate(total=Sum("modelledPrice_EUR_per_sqm"), n=Count("pk"))]
     return {"stored_mean": stored["mean"], "value_mean": stored["value"],
             "level_mean": weighted / counted if counted else None,
-            "priced": stored["n"]}, model
+            "priced": stored["n"], "by_year": by_year}, model
 
 
 def mean_price(summary, factor=1.0):

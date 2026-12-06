@@ -679,7 +679,7 @@ def calculate_modelled_price(adminBund):
     level of the same dwellings and the active fit (housing.PriceModel). The card itself is
     views._build_indicators (association-based scenario, upper bound, not a forecast).
 
-    DAG edges:  Accessibility -> Property
+    DAG edges:  Accessibility -> Property (with the stored prices per construction year the dashboard ages)
     """
     from administrative.models import Postcode4, Postcode6
 

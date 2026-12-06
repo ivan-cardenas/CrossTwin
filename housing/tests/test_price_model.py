@@ -712,18 +712,65 @@ class BuildingAgeTests(SimpleTestCase):
         self.assertEqual(chain.building_age(1970, 2026), 56)
         self.assertIsNone(chain.building_age(None, 2026))
 
-    def test_scenario_factor_ages_every_building_by_the_years_since_the_fit(self):
-        self.assertAlmostEqual(chain.age_price_factor(self.PRED, 2034, 2024), math.exp(-0.04))
-        self.assertEqual(chain.age_price_factor(self.PRED, 2024, 2024), 1.0)
-        self.assertEqual(chain.age_price_factor({"controls": {}}, 2034, 2024), 1.0)
-        self.assertEqual(chain.age_price_factor(self.PRED, None, 2024), 1.0)
+    def test_a_building_ages_by_its_own_construction_year(self):
+        factor = lambda cy, year, base=2024: chain.building_age_factor(self.PRED, cy, year, base)
+        self.assertAlmostEqual(factor(1970, 2034), math.exp(-0.04))
+        self.assertEqual(factor(1970, 2024), 1.0)                       # parity: the WOZ year is the stored price
+        self.assertEqual(factor(None, 2034), 1.0)                       # no year: the fit's mean age, which does not age
+        self.assertEqual(factor(1005, 2034), 1.0)                       # BAG placeholder
+        self.assertIsNone(factor(2040, 2034))                           # not built yet in the scenario year
+        self.assertEqual(chain.building_age_factor({"controls": {}}, 1970, 2034, 2024), 1.0)
+        self.assertEqual(factor(1970, None), 1.0)
 
-    def test_factor_matches_repricing_at_the_scenario_year(self):
+    def test_mean_factor_weights_the_groups_by_their_stored_prices_and_skips_unbuilt_ones(self):
+        groups = [(1970, 3000.0, 1), (None, 1000.0, 1), (2040, 9000.0, 3)]
+        expected = (3000.0 * math.exp(-0.04) + 1000.0) / 4000.0
+        self.assertAlmostEqual(chain.mean_age_factor(self.PRED, groups, 2034, 2024), expected)
+        self.assertEqual(chain.mean_age_factor(self.PRED, groups, 2024, 2024), 1.0)
+        self.assertEqual(chain.mean_age_factor(self.PRED, None, 2034, 2024), 1.0)
+
+    def test_mean_factor_equals_repricing_each_building_at_the_scenario_year(self):
         pred = {"form": "linear", "intercept": 7.0, "terms": {SUPERMARKET: 0.004}, "cities": {}, "smearing": 1.0,
                 "controls": {"buildingAge": -0.004}, "control_means": {"buildingAge": 50.0}}
-        at = lambda year: chain.modelled_price_per_sqm(
-            pred, {SUPERMARKET: 60.0}, {"buildingAge": chain.building_age(1970, year)}, None)
-        self.assertAlmostEqual(at(2024) * chain.age_price_factor(pred, 2040, 2024), at(2040))
+        price = lambda cy, year: chain.modelled_price_per_sqm(
+            pred, {SUPERMARKET: 60.0}, {"buildingAge": chain.building_age(cy, year)}, None)
+        years = [1930, 1970, 2005]
+        groups = [(cy, price(cy, 2024), 1) for cy in years]
+        scenario = sum(price(cy, 2040) for cy in years) / 3
+        stored = sum(price(cy, 2024) for cy in years) / 3
+        self.assertAlmostEqual(stored * chain.mean_age_factor(pred, groups, 2040, 2024), scenario)
+
+
+class ResidualBandTests(SimpleTestCase):
+    def test_bands_are_weighted_quantiles_with_their_mean_residual(self):
+        x = list(range(1, 41))
+        residual = [0.1 if v <= 20 else -0.1 for v in x]
+        bands = price_model.residual_bands(x, residual, [1.0] * 40, bands=4, min_areas=5)
+        self.assertEqual([b["n"] for b in bands], [10, 10, 10, 10])
+        self.assertEqual((bands[0]["lo"], bands[0]["hi"], bands[0]["x"]), (1, 10, 5.5))
+        self.assertEqual([b["residual"] for b in bands], [0.1, 0.1, -0.1, -0.1])
+
+    def test_equal_values_stay_in_one_band_and_thin_bands_are_dropped(self):
+        x = [0.0] * 30 + [1.0, 2.0, 3.0, 4.0]
+        bands = price_model.residual_bands(x, [0.0] * 34, [1.0] * 34, bands=4, min_areas=5)
+        self.assertEqual([(b["lo"], b["hi"], b["n"]) for b in bands], [(0, 0, 30)])
+
+    def test_partial_residual_point_sits_on_the_curve_plus_the_band_residual(self):
+        pred = {"form": "linear", "terms": {}, "controls": {"ses": 0.5}, "control_means": {"ses": 0.0}}
+        point = chain.partial_residual_points(pred, "ses", [{"x": 1.0, "residual": 0.1}])[0]
+        self.assertAlmostEqual(point[1], (math.exp(0.5 + 0.1) - 1) * 100)
+
+    def test_a_control_that_the_amenity_terms_explain_has_a_high_vif_and_correlation(self):
+        import pandas as pd
+        rng = np.random.default_rng(1)
+        a = rng.normal(size=200)
+        frame = pd.DataFrame({"walk__shop": a, "distCentre_km": -a + rng.normal(scale=0.1, size=200),
+                              "ses": rng.normal(size=200), "weight": np.ones(200)})
+        out = price_model.control_collinearity(frame, ["walk:shop"], ["distCentre_km", "ses"])
+        self.assertGreater(out["distCentre_km"]["vif"], 10)
+        self.assertGreater(abs(out["distCentre_km"]["max_corr"]), 0.9)
+        self.assertEqual(out["distCentre_km"]["max_corr_term"], "walk:shop")
+        self.assertLess(out["ses"]["vif"], 2)
 
 
 class ModelInputTests(TestCase):

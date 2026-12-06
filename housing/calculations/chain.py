@@ -660,21 +660,52 @@ def building_age(construction_year, year):
     return year - construction_year
 
 
-def age_price_factor(prediction, year, base_year):
-    """
-    Factor on a modelled price per m2 for the scenario `year`: every building is (year - base_year) years older than
-    when the fit was calibrated (`base_year` = its WOZ year), so ln(price) moves by gamma_age x (year - base_year).
-        price_year = price_stored x exp(gamma_age x (year - base_year))
-    1.0 when the fit has no building-age control or a year is missing.
+def age_effect(prediction, age):
+    """ln-price contribution of a building age (years) in the stored equation: gamma_age x age. None without the
+    control. The one place the age enters, so a non-linear age form changes only this function."""
+    gamma = (prediction.get("controls") or {}).get(BUILDING_AGE)
+    return None if gamma is None or age is None else gamma * age
 
-    DAG edge: Building -> Property (dashboard path; the stored price stays at the fit's WOZ year)
+
+def building_age_factor(prediction, construction_year, year, base_year):
+    """
+    Factor on the modelled price per m2 of ONE building for the scenario `year`: its own age at `year` against its age
+    at the fit's WOZ year `base_year`,
+        factor = exp(effect(year - construction_year) - effect(base_year - construction_year)).
+    1.0 when the building has no usable construction year (the equation used the fit's mean age for it, which
+    does not age), the fit has no age control or a year is missing. None when the building does not exist yet
+    in `year` (construction year after it).
     """
     import math
 
-    gamma = (prediction.get("controls") or {}).get(BUILDING_AGE)
-    if gamma is None or year is None or base_year is None:
+    from .price_model import CONSTRUCTION_YEAR_RANGE
+
+    low, high = CONSTRUCTION_YEAR_RANGE
+    if construction_year is None or not low <= construction_year <= high or year is None or base_year is None:
         return 1.0
-    return math.exp(gamma * (year - base_year))
+    if construction_year > year:
+        return None
+    now, then = age_effect(prediction, year - construction_year), age_effect(prediction, base_year - construction_year)
+    return 1.0 if now is None or then is None else math.exp(now - then)
+
+
+def mean_age_factor(prediction, groups, year, base_year):
+    """
+    Factor on the mean modelled price of a set of dwellings for the scenario `year`, from `groups`
+    [(construction year or None, sum of the stored prices per m2, dwellings)]: the price-weighted mean of every
+    group's building_age_factor, over the buildings that exist in `year`. 1.0 without groups.
+
+    DAG edge: Accessibility -> Property (dashboard path of the equation's age control; the stored price stays at the
+    fit's WOZ year, nothing is written; the building only supplies an input)
+    """
+    total = scaled = 0.0
+    for construction_year, price_sum, _count in groups or []:
+        factor = building_age_factor(prediction, construction_year, year, base_year)
+        if factor is None or price_sum is None:
+            continue
+        total += price_sum
+        scaled += price_sum * factor
+    return scaled / total if total else 1.0
 
 
 CURVE_SCORE_STEP = 10      # response curve of an amenity term: score 0-100 in these steps
@@ -690,31 +721,66 @@ CURVE_CONTROL_RANGES = {
 }
 
 
-def response_curve(prediction, name):
+CURVE_POINTS = 25   # points of a curve drawn over a measured range
+
+
+def response_effect(prediction, name, x):
     """
-    [(x, % price change)] of one variable of the stored equation, the others held fixed (pure; no data needed).
-    An amenity term `name` ('walk:supermarket'): score 0-100 against a score of 0, through the fit's form T(A),
-        pct = (exp(beta (T(A) - T(0))) - 1) x 100.
-    A control (BUILDING_AGE, apartmentShare, ...): its CURVE_CONTROL_RANGES against the fit's mean of it,
-        pct = (exp(gamma (z - mean_z)) - 1) x 100.
-    The equation is what the fit stored, so the curve shows its assumed shape (log1p bends, a control is always a
-    straight line in ln price), not a check of the data. [] for a variable the fit does not have.
+    ln-price change of one variable of the stored equation at value `x`, the others held fixed, against its
+    reference: an amenity term ('walk:supermarket') against a score of 0, through the fit's form T(A),
+    beta (T(x) - T(0)); a control (BUILDING_AGE, apartmentShare, ...) against the fit's mean of it, gamma (x - mean).
+    None for a variable the fit does not have.
+    """
+    form = prediction.get("form", "linear")
+    terms, controls = prediction.get("terms") or {}, prediction.get("controls") or {}
+    if terms.get(name) is not None:
+        return terms[name] * (access_transform(max(x, SCORE_MIN), form) - access_transform(SCORE_MIN, form))
+    if controls.get(name) is not None:
+        return controls[name] * (x - (prediction.get("control_means") or {}).get(name, 0.0))
+    return None
+
+
+def response_curve(prediction, name, bounds=None):
+    """
+    [(x, % price change)] of one variable of the stored equation (pure; no data needed):
+        pct = (exp(response_effect) - 1) x 100.
+    `bounds` = (low, high) is the measured range of the variable in the fit (PriceModel.spec["residual_bands"]),
+    drawn in CURVE_POINTS steps; without it a term runs over the score 0-100 and a control over its
+    CURVE_CONTROL_RANGES, a plausible span of mine, not an estimate. The equation is what the fit stored, so the
+    curve shows its assumed shape (log1p bends, a control is a straight line in ln price), not a check of the
+    data. [] for a variable the fit does not have.
     """
     import math
 
-    form = prediction.get("form", "linear")
-    terms, controls = prediction.get("terms") or {}, prediction.get("controls") or {}
-    if name in terms and terms[name] is not None:
-        beta = terms[name]
-        return [(a, (math.exp(beta * (access_transform(a, form) - access_transform(0.0, form))) - 1.0) * 100.0)
-                for a in range(0, int(SCORE_MAX) + 1, CURVE_SCORE_STEP)]
-    if name in controls and controls[name] is not None and name in CURVE_CONTROL_RANGES:
-        gamma = controls[name]
-        mean = (prediction.get("control_means") or {}).get(name, 0.0)
+    if response_effect(prediction, name, 0.0) is None:
+        return []
+    if bounds is not None and bounds[1] > bounds[0]:
+        low, high = bounds
+        xs = [low + (high - low) * i / (CURVE_POINTS - 1) for i in range(CURVE_POINTS)]
+    elif name in (prediction.get("terms") or {}):
+        xs = list(range(int(SCORE_MIN), int(SCORE_MAX) + 1, CURVE_SCORE_STEP))
+    elif name in CURVE_CONTROL_RANGES:
         low, high, step = CURVE_CONTROL_RANGES[name]
-        n = int(round((high - low) / step))
-        return [(round(low + i * step, 6), (math.exp(gamma * (low + i * step - mean)) - 1.0) * 100.0) for i in range(n + 1)]
-    return []
+        xs = [low + i * step for i in range(int(round((high - low) / step)) + 1)]
+    else:
+        return []
+    return [(round(x, 6), (math.exp(response_effect(prediction, name, x)) - 1.0) * 100.0) for x in xs]
+
+
+def partial_residual_points(prediction, name, bands):
+    """
+    [(x, % price change)] of the data against the curve of `name`: each band of the variable
+    (PriceModel.spec["residual_bands"][name]) at its mean value x, the curve there plus the band's mean residual,
+    exp(effect(x) + mean residual) - 1. Where the dots leave the curve the equation's shape is wrong for the data.
+    """
+    import math
+
+    points = []
+    for band in bands or []:
+        effect = response_effect(prediction, name, band["x"])
+        if effect is not None:
+            points.append((round(band["x"], 6), (math.exp(effect + band["residual"]) - 1.0) * 100.0))
+    return points
 
 
 def log_price(prediction, access, controls, city, form=None):
