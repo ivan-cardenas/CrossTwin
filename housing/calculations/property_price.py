@@ -6,9 +6,10 @@ The price is one equation for the whole city (the active housing.PriceModel.pred
 variables of each dwelling:
 * the building's stored distances to the nearest amenities of each category (builtup.Accessibility), turned
   into the value of each term of the fit (chain.term_values);
-* the controls: the building's construction year and energy label (builtup.Building), the multi-family and
-  rental share of its PC6 postcode area (CBS), the socio-economic status of the neighborhood under that area,
-  and the distance from the dwelling to the municipal centre;
+* the controls: the era band of the building's construction year and its energy label (builtup.Building), the
+  multi-family and rental share of its PC6 postcode area (CBS), the socio-economic status of the neighborhood under
+  that area, the dwelling's own usable area (kept inside the range of the areas of the fit) and the variability of
+  the surface model in its PC6 area (zonal.py); fits made before these also read the distance to the municipal centre;
 * its municipality (housing.PostcodePrice.city, found by the BAG postcode of the dwelling).
 The CBS WOZ value per m2 of the PC6 area (newest statistics year available) is what the equation was
 calibrated on, not an input of the price; it is read here for the dashboard's comparison only.
@@ -39,7 +40,7 @@ def normalise(postal_code):
 
 def postcode_inputs(codes):
     """
-    {code: {"woz", "year", "city", "neighborhood", "apartmentShare", "rentalShare"}} from the newest
+    {code: {"woz", "year", "city", "neighborhood", "apartmentShare", "rentalShare", "dsmSd"}} from the newest
     housing.PostcodePrice row of each PC6 code that has a WOZ value per m2.
     """
     from housing.models import PostcodePrice
@@ -49,9 +50,9 @@ def postcode_inputs(codes):
         return {}
     rows = (PostcodePrice.objects.filter(postcode6__in=codes, woz_per_sqm__isnull=False)
             .order_by("postcode6", "-year").distinct("postcode6")
-            .values("postcode6", "year", "woz_per_sqm", "city_id", "neighborhood_id", "multiFamilyShare_pct", "rentalShare_pct"))
+            .values("postcode6", "year", "woz_per_sqm", "city_id", "neighborhood_id", "multiFamilyShare_pct", "rentalShare_pct", "dsmSd_m"))
     return {r["postcode6"]: {
-        "woz": r["woz_per_sqm"], "year": r["year"], "city": r["city_id"], "neighborhood": r["neighborhood_id"],
+        "woz": r["woz_per_sqm"], "year": r["year"], "city": r["city_id"], "neighborhood": r["neighborhood_id"], "dsmSd": r["dsmSd_m"],
         "apartmentShare": None if r["multiFamilyShare_pct"] is None else r["multiFamilyShare_pct"] / 100.0,
         "rentalShare": None if r["rentalShare_pct"] is None else r["rentalShare_pct"] / 100.0} for r in rows}
 
@@ -65,13 +66,16 @@ def dwelling_inputs(dwellings):
     return [(pk, building, by_code[normalise(pc)], (x, y)) for pk, building, pc, x, y in dwellings if normalise(pc) in by_code]
 
 
-def dwelling_controls(inputs, point, building, centres, ses, ref_year=None):
+def dwelling_controls(inputs, point, building, centres, ses, ref_year=None, area=None, ranges=None):
     """
     {control: value or None} of one dwelling. `inputs` is its PC6 row, `point` its (x, y), `building` the
     (constructionYear, energyLabel) of its building, `centres` {city: (x, y)} and `ses` {neighborhood: status}.
     `ref_year` is the year the building's age is measured at (the fit's WOZ year for the stored price):
-    buildingAge = ref_year - constructionYear. A value the data lacks is None; chain.log_price then uses the
-    fit's mean of the control.
+    buildingAge = ref_year - constructionYear, and its era-band indicators. `area` is the usable area of the dwelling
+    (living area, else gross area, m2; outside [chain.MIN_DWELLING_AREA_SQM, chain.WOZ_AREA_MAX_SQM] it is unknown) and
+    `ranges` the fit's {control: [min, max]} over its areas: the coefficient of the area was estimated on means of
+    dwellings, so a single dwelling's area is kept inside that span. A value the data lacks is None; chain.log_price
+    then uses the fit's mean of the control.
     """
     from .price_model import CONSTRUCTION_YEAR_RANGE, ENERGY_ORDINAL
 
@@ -79,9 +83,16 @@ def dwelling_controls(inputs, point, building, centres, ses, ref_year=None):
     lo, hi = CONSTRUCTION_YEAR_RANGE
     year = year if year is not None and lo <= year <= hi else None
     centre = centres.get(inputs["city"])
+    age = chain.building_age(year, ref_year)
+    if area is not None and not chain.MIN_DWELLING_AREA_SQM <= area <= chain.WOZ_AREA_MAX_SQM:
+        area = None
+    if area is not None and (ranges or {}).get(chain.DWELLING_AREA):
+        low, high = ranges[chain.DWELLING_AREA]
+        area = min(max(area, low), high)
     return {
         "constructionYear": year,                               # fits made before the age control
-        chain.BUILDING_AGE: chain.building_age(year, ref_year),
+        chain.BUILDING_AGE: age, **chain.age_band_dummies(age),
+        chain.DWELLING_AREA: area, chain.DSM_SD: inputs.get("dsmSd"),
         "energyLabel": ENERGY_ORDINAL.get(label),
         "apartmentShare": inputs["apartmentShare"], "rentalShare": inputs["rentalShare"],
         "ses": ses.get(inputs["neighborhood"]),
@@ -142,13 +153,15 @@ def reprice(building_ids=None, model=None):
     label = method_label(model)
     for start in range(0, len(building_ids), BUILDING_CHUNK):
         chunk = building_ids[start:start + BUILDING_CHUNK]
-        dwellings = [(pk, building, pc, geom.x, geom.y) for pk, building, pc, geom in
-                     Property.objects.filter(usageFunction__contains=[DWELLING], building_id__in=chunk, geom__isnull=False)
-                     .values_list("pk", "building_id", "postalCode", "geom")]
+        rows = list(Property.objects.filter(usageFunction__contains=[DWELLING], building_id__in=chunk, geom__isnull=False)
+                    .values_list("pk", "building_id", "postalCode", "geom", "livingArea", "grossArea"))
+        dwellings = [(pk, building, pc, geom.x, geom.y) for pk, building, pc, geom, _living, _gross in rows]
+        areas = {pk: living or gross for pk, _building, _pc, _geom, living, gross in rows}
         if not dwellings:
             continue
         priced = dwelling_inputs(dwellings)
-        centres = city_centres({data["city"] for _, _, data, _ in priced if data["city"]})
+        wants_centre = "distCentre_km" in (prediction.get("controls") or {})   # fits made before that control was dropped
+        centres = city_centres({data["city"] for _, _, data, _ in priced if data["city"]}) if wants_centre else {}
         hoods = {data["neighborhood"] for _, _, data, _ in priced if data["neighborhood"]}
         ses = dict(NeighborhoodSocialProfile.objects.filter(neighborhood_id__in=hoods)
                    .values_list("neighborhood_id", "socioEconomicStatus"))
@@ -158,7 +171,7 @@ def reprice(building_ids=None, model=None):
         updates = []
         for pk, building_id, data, point in priced:
             controls = dwelling_controls(data, point, attrs.get(building_id, (None, None)), centres, ses,
-                                         ref_year=model.wozYear)
+                                         ref_year=model.wozYear, area=areas.get(pk), ranges=prediction.get("control_ranges"))
             price = chain.modelled_price_per_sqm(prediction, values.get(building_id, {}), controls, data["city"])
             if price is None:
                 continue

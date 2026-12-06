@@ -34,7 +34,7 @@
 \contentsline {subsection}{\numberline {5.2}Distance decay and score --- \texttt {distance\_decay()}, \texttt {accessibility\_score()}}{15}{subsection.5.2}%
 \contentsline {subsection}{\numberline {5.3}Map raster --- \texttt {access\_raster.smooth\_grid()}}{15}{subsection.5.3}%
 \contentsline {subsection}{\numberline {5.4}Unit indicator --- \texttt {calculate\_accessibility()}}{15}{subsection.5.4}%
-\contentsline {section}{\numberline {6}Water supply app}{15}{section.6}%
+\contentsline {section}{\numberline {6}Water supply app}{16}{section.6}%
 \contentsline {subsection}{\numberline {6.1}Per-capita consumption --- \texttt {\_get\_consumption\_capita()}}{16}{subsection.6.1}%
 \contentsline {subsection}{\numberline {6.2}Total water demand --- \texttt {calculate\_total\_demand()}, \texttt {TotalWaterDemand.save()}}{16}{subsection.6.2}%
 \contentsline {subsection}{\numberline {6.3}Total consumption --- \texttt {ConsumptionCapita.save()}}{16}{subsection.6.3}%
@@ -65,31 +65,36 @@
 \contentsline {subsubsection}{\numberline {7.2.1}Pipeline land take --- \texttt {calculate\_pipeline\_land\_take()}}{24}{subsubsection.7.2.1}%
 \contentsline {subsection}{\numberline {7.3}Mortgage indicators --- \texttt {calculate\_mortgage\_indicators()}}{24}{subsection.7.3}%
 \contentsline {subsection}{\numberline {7.4}House Price Index --- \texttt {calculate\_house\_price\_index()}}{25}{subsection.7.4}%
-\contentsline {subsection}{\numberline {7.5}House Price Index from NVM reports and WOZ value per m$^2$ --- \texttt {HousePriceIndex.save()}, \texttt {WOZValue.save()}}{25}{subsection.7.5}%
-\contentsline {subsection}{\numberline {7.6}Modelled price from accessibility --- \texttt {modelled\_price\_per\_sqm()}, \texttt {fit\_hedonic()}}{26}{subsection.7.6}%
-\contentsline {subsection}{\numberline {7.7}Affordability index and stress level --- \texttt {HousingAffordability.save()}}{27}{subsection.7.7}%
-\contentsline {subsection}{\numberline {7.8}Zoning composition --- \texttt {calculate\_zoning()}}{27}{subsection.7.8}%
-\contentsline {subsection}{\numberline {7.9}Property market and vacancy --- \texttt {calculate\_property\_indicators()}}{27}{subsection.7.9}%
-\contentsline {section}{\numberline {8}Urban heat app}{28}{section.8}%
-\contentsline {subsection}{\numberline {8.1}Green area and vegetation coverage}{28}{subsection.8.1}%
-\contentsline {subsection}{\numberline {8.2}Street canyon aspect ratio --- \texttt {builtup.StreetCanyon}, \texttt {calculate\_canyon\_aspect()}}{28}{subsection.8.2}%
-\contentsline {subsection}{\numberline {8.3}Raster statistics --- \texttt {\_raster\_stats\_sql()}, \texttt {get\_thermal\_indices()}}{29}{subsection.8.3}%
-\contentsline {subsection}{\numberline {8.4}Thermal stress classification}{29}{subsection.8.4}%
-\contentsline {subsection}{\numberline {8.5}Land surface temperature, Statistical Mono-Window --- \texttt {urban\_heat/lst/}}{30}{subsection.8.5}%
-\contentsline {subsection}{\numberline {8.6}Thermal comfort with SOLWEIG --- \texttt {urban\_heat/solweig/}}{31}{subsection.8.6}%
-\contentsline {subsection}{\numberline {8.7}Nature-Based Solutions coverage --- \texttt {calculate\_nbs\_coverage()}}{32}{subsection.8.7}%
-\contentsline {section}{\numberline {9}Map editing and what-if backup (mainMap app)}{32}{section.9}%
-\contentsline {subsection}{\numberline {9.1}Editable-layer allowlist --- \texttt {EDITABLE\_LAYERS}, \texttt {is\_editable()}}{32}{subsection.9.1}%
-\contentsline {subsection}{\numberline {9.2}Attribute and geometry form --- \texttt {\_build\_form()}, \texttt {feature\_form()}}{33}{subsection.9.2}%
-\contentsline {subsection}{\numberline {9.3}Identifiers for new objects --- \texttt {\_next\_negative\_pk()}}{33}{subsection.9.3}%
-\contentsline {subsection}{\numberline {9.4}Deferred-constraint check --- \texttt {\_check\_constraints()}}{33}{subsection.9.4}%
-\contentsline {subsection}{\numberline {9.5}Change journal --- \texttt {journal()}}{34}{subsection.9.5}%
-\contentsline {subsection}{\numberline {9.6}Restore --- \texttt {restore\_backup()}}{34}{subsection.9.6}%
-\contentsline {subsection}{\numberline {9.7}Map-side editor --- \texttt {Editing.js}}{34}{subsection.9.7}%
-\contentsline {section}{\numberline {10}Climate change scenarios (weather app, KNMI'23)}{35}{section.10}%
-\contentsline {paragraph}{Season or heat-wave day.}{36}{section*.2}%
-\contentsline {subsection}{\numberline {10.1}Stored scenario runs}{36}{subsection.10.1}%
-\contentsline {section}{\numberline {11}Imported climate-effect indicators (importer app, Klimaateffectatlas)}{37}{section.11}%
-\contentsline {subsection}{\numberline {11.1}Value transforms --- \texttt {\_prepare\_features()}}{37}{subsection.11.1}%
-\contentsline {subsection}{\numberline {11.2}Join and write rules --- \texttt {\_keep\_existing()}, \texttt {\_enrich\_rows()}}{38}{subsection.11.2}%
-\contentsline {section}{\numberline {12}Summary table}{38}{section.12}%
+\contentsline {paragraph}{Base year and extrapolation to 2100 --- \texttt {chain.hpi\_curve()}.}{25}{section*.2}%
+\contentsline {paragraph}{Mortgage rate slider and payment --- \texttt {chain.annuity\_payment()}, \texttt {chain.mortgage\_rate\_at()}.}{25}{section*.3}%
+\contentsline {subsection}{\numberline {7.5}WOZ value per m$^2$ --- \texttt {WOZValue.save()}, \texttt {PostcodePrice.save()}}{26}{subsection.7.5}%
+\contentsline {subsection}{\numberline {7.6}Tenure and rent --- \texttt {assign\_tenure()}, \texttt {RentLevel.save()}}{26}{subsection.7.6}%
+\contentsline {subsection}{\numberline {7.7}Rent in the affordability burden --- \texttt {affordability\_rent()}, \texttt {HousingAffordability.save()}}{27}{subsection.7.7}%
+\contentsline {subsection}{\numberline {7.8}Burden split by tenure --- \texttt {tenure\_burdens()}}{27}{subsection.7.8}%
+\contentsline {subsection}{\numberline {7.9}Modelled price from accessibility --- \texttt {modelled\_price\_per\_sqm()}, \texttt {fit\_hedonic()}}{27}{subsection.7.9}%
+\contentsline {subsection}{\numberline {7.10}Affordability index and stress level --- \texttt {HousingAffordability.save()}}{29}{subsection.7.10}%
+\contentsline {subsection}{\numberline {7.11}Zoning composition --- \texttt {calculate\_zoning()}}{29}{subsection.7.11}%
+\contentsline {subsection}{\numberline {7.12}Property market and vacancy --- \texttt {calculate\_property\_indicators()}}{29}{subsection.7.12}%
+\contentsline {section}{\numberline {8}Urban heat app}{30}{section.8}%
+\contentsline {subsection}{\numberline {8.1}Green area and vegetation coverage}{30}{subsection.8.1}%
+\contentsline {subsection}{\numberline {8.2}Street canyon aspect ratio --- \texttt {builtup.StreetCanyon}, \texttt {calculate\_canyon\_aspect()}}{30}{subsection.8.2}%
+\contentsline {subsection}{\numberline {8.3}Raster statistics --- \texttt {\_raster\_stats\_sql()}, \texttt {get\_thermal\_indices()}}{31}{subsection.8.3}%
+\contentsline {subsection}{\numberline {8.4}Thermal stress classification}{31}{subsection.8.4}%
+\contentsline {subsection}{\numberline {8.5}Land surface temperature, Statistical Mono-Window --- \texttt {urban\_heat/lst/}}{32}{subsection.8.5}%
+\contentsline {subsection}{\numberline {8.6}Thermal comfort with SOLWEIG --- \texttt {urban\_heat/solweig/}}{33}{subsection.8.6}%
+\contentsline {subsection}{\numberline {8.7}Nature-Based Solutions coverage --- \texttt {calculate\_nbs\_coverage()}}{34}{subsection.8.7}%
+\contentsline {section}{\numberline {9}Map editing and what-if backup (mainMap app)}{34}{section.9}%
+\contentsline {subsection}{\numberline {9.1}Editable-layer allowlist --- \texttt {EDITABLE\_LAYERS}, \texttt {is\_editable()}}{34}{subsection.9.1}%
+\contentsline {subsection}{\numberline {9.2}Attribute and geometry form --- \texttt {\_build\_form()}, \texttt {feature\_form()}}{35}{subsection.9.2}%
+\contentsline {subsection}{\numberline {9.3}Identifiers for new objects --- \texttt {\_next\_negative\_pk()}}{35}{subsection.9.3}%
+\contentsline {subsection}{\numberline {9.4}Deferred-constraint check --- \texttt {\_check\_constraints()}}{35}{subsection.9.4}%
+\contentsline {subsection}{\numberline {9.5}Change journal --- \texttt {journal()}}{36}{subsection.9.5}%
+\contentsline {subsection}{\numberline {9.6}Restore --- \texttt {restore\_backup()}}{36}{subsection.9.6}%
+\contentsline {subsection}{\numberline {9.7}Map-side editor --- \texttt {Editing.js}}{36}{subsection.9.7}%
+\contentsline {section}{\numberline {10}Climate change scenarios (weather app, KNMI'23)}{37}{section.10}%
+\contentsline {paragraph}{Season or heat-wave day.}{38}{section*.4}%
+\contentsline {subsection}{\numberline {10.1}Stored scenario runs}{38}{subsection.10.1}%
+\contentsline {section}{\numberline {11}Imported climate-effect indicators (importer app, Klimaateffectatlas)}{39}{section.11}%
+\contentsline {subsection}{\numberline {11.1}Value transforms --- \texttt {\_prepare\_features()}}{39}{subsection.11.1}%
+\contentsline {subsection}{\numberline {11.2}Join and write rules --- \texttt {\_keep\_existing()}, \texttt {\_enrich\_rows()}}{40}{subsection.11.2}%
+\contentsline {section}{\numberline {12}Summary table}{40}{section.12}%

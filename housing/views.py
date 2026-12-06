@@ -192,6 +192,10 @@ CONTROL_STEPS = {
     'rentalShare': ('Share of rentals in the area', 0.1, '+10 percentage points'),
     'ses': ('Socio-economic status', 1.0, '+1 on the CBS scale'),
     'distCentre_km': ('Distance to the municipal centre', 1.0, '+1 km'),
+    chain.DWELLING_AREA: ('Usable area of the dwelling', 10.0, '+10 m2'),
+    chain.DSM_SD: ('Variability of the surface model in the area (std of the DSM)', 1.0, '+1 m'),
+    **{name: ((f"Building {name.split('_')[1]} years or older" if name.endswith('_up') else f"Building {name.split('_')[1]}-{name.split('_')[2]} years old"),
+              1.0, 'against the youngest band (0-20 years)') for name in chain.AGE_BAND_CONTROLS},
 }
 
 
@@ -227,7 +231,7 @@ def _response_curves(model):
     prediction = getattr(model, 'predictor', None) or {}
     bands = (model.spec or {}).get('residual_bands') or {}
     names = [(name, CONTROL_STEPS.get(name, (name,))[0], "the variable's own unit", "vs the fit's mean")
-             for name in (prediction.get('controls') or {})]
+             for name in chain.curve_variables(prediction)]
     names += [(t['term'], f"{t['category']} ({t['mode']})", 'accessibility score', 'vs a score of 0')
               for t in _screening_rows(model)[0]]
     curves = []
@@ -251,11 +255,14 @@ def _response_curves(model):
 
 def _modelled_price_indicators(mp, hpi_factor=1.0):
     """The modelled-price card: stored mean, the what-if mean, the fit with its screened terms and the label."""
+    from .models import PriceModel
+
     model, summary = mp.get('model'), mp.get('summary') or {}
     out = {
         'mp_available': False,
         'mp_label': chain.PRICE_LABEL,
         'mp_has_model': model is not None,
+        'mp_old_models': model is not None and PriceModel.objects.exclude(pk=model.pk).count(),
         'mp_stored_mean': summary.get('stored_mean'),
     }
     if model is not None:
@@ -680,6 +687,21 @@ def price_model_refreeze(request):
         logging.getLogger(__name__).exception('Re-freezing the baselines failed')
         return problem(500, 'Freezing the baselines failed; see the server log.')
     return JsonResponse({'message': f'Baselines frozen again for {len(rows)} postcode areas. Fit the price model next.'})
+
+
+@require_POST
+def price_model_delete_old(request):
+    """Delete every fit except the active one (staff). Dwellings that still point to a deleted fit lose the link (SET_NULL)."""
+    from .models import PriceModel
+
+    if not request.user.is_staff:
+        return problem(403, 'Log in as a staff user to delete price models.')
+    active = PriceModel.active()
+    if active is None:
+        return problem(409, 'No active price model: nothing is kept, so nothing is deleted.')
+    count = PriceModel.objects.exclude(pk=active.pk).count()
+    PriceModel.objects.exclude(pk=active.pk).delete()
+    return JsonResponse({'message': f'{count} old price model(s) deleted; model {active.pk} is kept.'})
 
 
 @require_POST

@@ -13,6 +13,8 @@ credits accessibility with everything that goes with it (prestige, jobs, older h
 
 Steps of fit_hedonic() (pure: rows in, a dict of PriceModel fields out):
 1. Controls: kept when at least MIN_CONTROL_COVERAGE of the areas have them; rows missing a kept control are dropped.
+   The building age is a set of era-band indicators (chain.AGE_BANDS), the surface-model variability a zonal statistic of the
+   DSM over each area (zonal.py).
 2. Screening of the candidate terms (screen_terms), each drop recorded with its reason in `screening`:
    a. too little variation: a term that is (almost) constant across the areas cannot be estimated;
    b. redundant: two terms with |r| >= REDUNDANT_CORR measure the same thing, the one that tracks the price less
@@ -58,14 +60,19 @@ MIN_CONTROL_COVERAGE = 0.8           # a control present in less of the areas is
 MIN_TERM_SD = 1.0                    # a term whose dwelling-weighted standard deviation is under this many score points (0-100) is too constant to estimate
 MIN_TERM_PRESENCE = 0.02             # ... or that is above zero in under this share of the areas (the amenity is out of reach nearly everywhere)
 REDUNDANT_CORR = 0.90                # two terms correlated at least this much (|r|, dwelling-weighted) are one measurement: the weaker one is dropped
-VIF_MAX = 10.0                       # variance inflation factor above which a term is dropped (rule of thumb, Kutner et al. 2005)
+VIF_MAX = 5.0                        # variance inflation factor above which a term is dropped (strict rule of thumb, Kutner et al. 2005; 10 kept offsetting walk/bike pairs)
 INFLUENCE_P = 0.10                   # a term that is not significant at this level (clustered errors) has no detectable influence
 MIN_EFFECT_PER_SD = 0.005            # a term that moves the price by less than this (log points, about 0.5 %) per standard deviation of the term is negligible even if significant
 MIN_AREA_COVERAGE = 0.8              # an area is fitted only when the dwellings its mean area is taken over are at least this share of the CBS dwelling stock
 CONSTRUCTION_YEAR_RANGE = (1600, 2100)   # BAG holds placeholders (e.g. 1005): outside this range the year is ignored
 # Energy label as an ordinal, G = 1 ... A+++ = 10 (the label choices of Energy.EnergyEfficiencyLabels, A++++ added by RVO)
 ENERGY_ORDINAL = {"G": 1, "F": 2, "E": 3, "D": 4, "C": 5, "B": 6, "A": 7, "A+": 8, "A++": 9, "A+++": 10, "A++++": 11}
-CONTROLS = ("buildingAge", "apartmentShare", "rentalShare", "energyLabel", "ses", "distCentre_km")
+# The controls, in the order of the formula. The building age enters as era bands (chain.AGE_BANDS: one indicator per band against the
+# youngest), the dwelling's area as the mean of the dwellings of the area (m2), and the variability of the landscape as the standard
+# deviation of the digital surface model inside the area (m, zonal.py). Distance to the municipal centre and household size were
+# screened out (docs/notebooks/price_model_exploration.ipynb): the first is explained by the amenity terms (VIF 2.2, p = 0.3), the second
+# adds nothing once the area is in.
+CONTROLS = (*chain.AGE_BAND_CONTROLS, "apartmentShare", "rentalShare", "energyLabel", "ses", chain.DWELLING_AREA, chain.DSM_SD)
 
 MORAN_PERMUTATIONS = 999
 MORAN_SEED = 20261126                # stored with every fit
@@ -476,6 +483,7 @@ def _prediction(frame, data, formula, coefficients, controls, terms, form, fixed
             cities[str(city)] = float(coefficients.get(f"C(city)[T.{city}]", {}).get("coef", 0.0))
     return {
         "form": form,
+        "control_ranges": {c: [float(frame[c].min()), float(frame[c].max())] for c in controls},   # the span of each control over the areas of the fit
         "intercept": float(coefficients["Intercept"]["coef"]),
         "terms": {t: float(coefficients[t]["coef"]) for t in terms},
         "controls": {c: float(coefficients[c]["coef"]) for c in controls},
@@ -512,7 +520,7 @@ def fit_hedonic(rows, seed=MORAN_SEED, permutations=MORAN_PERMUTATIONS, use_cont
         raise PriceModelError("No area has a frozen accessibility baseline per amenity category.")
     for term in candidates:
         frame[_col(term)] = [(row.get("terms") or {}).get(term) for row in rows]
-    for column in ("lnPrice", "weight", *CONTROLS, *[_col(t) for t in candidates]):
+    for column in ("lnPrice", "weight", chain.BUILDING_AGE, *CONTROLS, *[_col(t) for t in candidates]):
         if column in frame:
             frame[column] = pd.to_numeric(frame[column], errors="coerce")
     frame = frame.dropna(subset=["lnPrice", "weight", *[_col(t) for t in candidates]])
@@ -598,8 +606,12 @@ def fit_hedonic(rows, seed=MORAN_SEED, permutations=MORAN_PERMUTATIONS, use_cont
     kept_set = set(terms)
     residual = _residuals(formula, data, coefficients)
     weight = frame["weight"].to_numpy(dtype=float)
+    # the age-band indicators are drawn as the one variable they describe, the mean building age of the area
+    shown = [(c, c) for c in controls if c not in chain.AGE_BAND_CONTROLS]
+    if any(c in controls for c in chain.AGE_BAND_CONTROLS) and chain.BUILDING_AGE in frame:
+        shown.insert(0, (chain.BUILDING_AGE, chain.BUILDING_AGE))
     bands = {name: residual_bands(frame[column].to_numpy(dtype=float), residual, weight)
-             for name, column in [*((c, c) for c in controls), *((t, _col(t)) for t in terms)]}
+             for name, column in [*shown, *((t, _col(t)) for t in terms)]}
     return {
         "design": "cross_section",
         "form": form,
@@ -680,10 +692,10 @@ def split_by_coverage(woz_rows):
 def build_rows(year):
     """
     (rows, kept price rows, excluded) for one statistics year, from the stored WOZ values, baselines and controls
-    of the PC6 postcode areas (controls from the buildings, the CBS shares and the neighborhood's SES). Areas whose
+    of the PC6 postcode areas (controls from the buildings, the CBS shares, the neighborhood's SES, the mean dwelling area and the
+    variability of the surface model, zonal.py). Areas whose
     mean dwelling area covers less than MIN_AREA_COVERAGE of the CBS stock are excluded.
     """
-    from administrative.models import City
     from shapely import wkt
 
     from housing.models import NeighborhoodSocialProfile, PostcodePrice
@@ -696,13 +708,13 @@ def build_rows(year):
     controls = postcode_woz.building_controls([r.postcode6 for r in price_rows])
     ses = dict(NeighborhoodSocialProfile.objects.filter(neighborhood_id__in={r.neighborhood_id for r in price_rows if r.neighborhood_id})
                .values_list("neighborhood_id", "socioEconomicStatus"))
-    centres = {c.pk: c.geom.centroid for c in City.objects.filter(pk__in={r.city_id for r in price_rows if r.city_id})}
     rows = []
     for r in price_rows:
-        if r.city_id not in centres or not r.dwellings:
+        if not r.city_id or not r.dwellings:
             continue
         centroid = r.geom.centroid
         built = controls.get(r.postcode6, {})
+        age = chain.building_age(built.get("constructionYear"), year)   # age in the WOZ year of the fit
         rows.append({
             "id": r.postcode6, "city": r.city_id, "cluster": r.neighborhood_id or r.postcode4, "lnPrice": math.log(r.woz_per_sqm),
             "terms": r.baselineCategories, "weight": r.dwellings,
@@ -710,9 +722,10 @@ def build_rows(year):
             "ses": ses.get(r.neighborhood_id),
             "apartmentShare": None if r.multiFamilyShare_pct is None else r.multiFamilyShare_pct / 100.0,
             "rentalShare": None if r.rentalShare_pct is None else r.rentalShare_pct / 100.0,
-            "distCentre_km": centroid.distance(centres[r.city_id]) / 1000.0,
             "energyLabel": built.get("energyLabel"),
-            "buildingAge": chain.building_age(built.get("constructionYear"), year),   # age in the WOZ year of the fit
+            chain.BUILDING_AGE: age, **chain.age_band_dummies(age),
+            chain.DWELLING_AREA: r.meanArea_sqm,
+            chain.DSM_SD: r.dsmSd_m,
         })
     return rows, price_rows, excluded
 

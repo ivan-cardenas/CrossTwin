@@ -536,6 +536,10 @@ class PostcodePrice(models.Model):
     baselineCategories = models.JSONField(default=dict, blank=True, help_text="{'mode:category': mean value 0-100} of the area's residential buildings when frozen: the baseline of each term of the price model")
     baselineMethod = models.CharField(max_length=60, blank=True, help_text="Accessibility method stamp of the frozen baseline (builtup chain.METHOD_STAMP)")
     baselineSnapshot = models.DateField(null=True, blank=True, help_text="Network snapshot date of the frozen baseline")
+    dsmSd_m = models.FloatField(null=True, blank=True, help_text="Standard deviation of the digital surface model cells inside the area, m: the variability of the built and green surface (housing/calculations/zonal.py)")
+    dsmCells = models.IntegerField(null=True, blank=True, help_text="Surface-model cells the standard deviation is taken over")
+    dsmSource = models.CharField(max_length=150, blank=True, help_text="Surface model the value comes from: provider, year and acquisition date (physicalEnv.DigitalSurfaceModel)")
+    dsmMethod = models.CharField(max_length=150, blank=True, editable=False, help_text="Method of the surface-model statistic (zonal.DSM_METHOD)")
     geom = models.MultiPolygonField(srid=COORDINATE_SYSTEM, null=True, blank=True, help_text="Copy of the postcode area's geometry")
     last_updated = models.DateTimeField(default=timezone.now)
 

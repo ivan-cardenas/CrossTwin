@@ -590,8 +590,10 @@ def annuity_payment(loan, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS):
 #               that category, 0-100 (builtup chain.category_value x 100), beta_t its coefficient: only the terms
 #               that survived the redundancy and influence screening of the fit have one
 #   T           the functional form of the fit: identity ("linear") or ln(1 + A)
-#   z_k         the controls: construction year, apartment share, rental share, energy label, socio-economic
-#               status, distance to the municipal centre; a control a dwelling lacks is the fit's mean of it
+#   z_k         the controls: the construction-era band of the building (indicators against the youngest band),
+#               apartment share, rental share, energy label, socio-economic status, the dwelling's usable area and
+#               the variability (standard deviation) of the digital surface model in its PC6 area; a control a
+#               dwelling lacks is the fit's mean of it
 #   S           Duan's smearing factor, so that the median-like exp() reproduces the level of the calibration data
 #
 # The betas come from a cross-section of postcode areas, so the result reads as an association, not as
@@ -600,7 +602,7 @@ def annuity_payment(loan, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS):
 # PRICE_LABEL. Adding an amenity changes the A_t of the buildings near it and with them the price, through the
 # same betas everywhere.
 
-PRICE_METHOD = "hedonic city-wide equation on amenity categories, calibrated on WOZ per PC6 (v3)"
+PRICE_METHOD = "hedonic city-wide equation on amenity categories, calibrated on WOZ per PC6 (v4)"
 PRICE_LABEL = "association-based scenario (upper bound), not a forecast"
 PRICE_FORMS = ("linear", "log1p")
 TERM_SEP = ":"
@@ -650,7 +652,9 @@ def access_transform(score, form):
     raise ValueError(f"unknown functional form {form!r}")
 
 
-BUILDING_AGE = "buildingAge"   # control: year of the price - construction year (years)
+BUILDING_AGE = "buildingAge"   # year of the price - construction year (years): the age of a building, the input of the era bands
+DWELLING_AREA = "dwellingArea_sqm"   # control: usable area of the dwelling (the mean of the dwellings of an area in the fit), m2
+DSM_SD = "dsmSd_m"                   # control: standard deviation of the digital surface model inside the PC6 area, m (zonal.py)
 
 
 def building_age(construction_year, year):
@@ -660,11 +664,44 @@ def building_age(construction_year, year):
     return year - construction_year
 
 
+# Construction-era bands of the building age (years). The price falls in steps, not along a line (a step of about
+# -0.13 ln points between the 20-35 and the 35-50 band in the Enschede fit, docs/notebooks/price_model_exploration.ipynb),
+# so the age enters the equation as one indicator per band against the first (reference) band. The edges are a design
+# choice, chosen on the residuals of that fit, not estimates; a different set is a new, visible method.
+AGE_BANDS = ((0, 20), (20, 35), (35, 50), (50, 65), (65, 85), (85, None))   # [low, high) in years
+AGE_BAND_CONTROLS = tuple(f"ageBand_{low}_{'up' if high is None else high}" for low, high in AGE_BANDS[1:])
+
+
+def age_band_dummies(age):
+    """
+    {control name: 1.0 or 0.0} of the age bands of a building age (years); the reference band (the first) has every
+    indicator 0, and a negative age (built after the year of the price) counts as the first band. Every value is
+    None without an age, so a dwelling without a construction year takes the fit's mean of each indicator.
+    """
+    if age is None:
+        return {name: None for name in AGE_BAND_CONTROLS}
+    age = max(float(age), 0.0)
+    return {name: 1.0 if low <= age and (high is None or age < high) else 0.0
+            for name, (low, high) in zip(AGE_BAND_CONTROLS, AGE_BANDS[1:])}
+
+
+def has_age_bands(prediction):
+    """True when the stored equation carries the construction-era bands (fits made before them have BUILDING_AGE)."""
+    return any(name in (prediction.get("controls") or {}) for name in AGE_BAND_CONTROLS)
+
+
 def age_effect(prediction, age):
-    """ln-price contribution of a building age (years) in the stored equation: gamma_age x age. None without the
-    control. The one place the age enters, so a non-linear age form changes only this function."""
-    gamma = (prediction.get("controls") or {}).get(BUILDING_AGE)
-    return None if gamma is None or age is None else gamma * age
+    """ln-price contribution of a building age (years) in the stored equation: the coefficient of its era band (0 for
+    the reference band), or, in a fit made before the bands, gamma_age x age. None without an age or an age control.
+    The one place the age enters, so a different age form changes only this function."""
+    if age is None:
+        return None
+    controls = prediction.get("controls") or {}
+    if has_age_bands(prediction):
+        dummies = age_band_dummies(age)
+        return sum(controls[name] * dummies[name] for name in AGE_BAND_CONTROLS if controls.get(name) is not None)
+    gamma = controls.get(BUILDING_AGE)
+    return None if gamma is None else gamma * age
 
 
 def building_age_factor(prediction, construction_year, year, base_year):
@@ -717,8 +754,21 @@ CURVE_CONTROL_RANGES = {
     "rentalShare": (0.0, 1.0, 0.1),
     "energyLabel": (1, 11, 1),           # ordinal G = 1 ... A++++ = 11
     "ses": (-2.0, 2.0, 0.5),             # CBS standardised score
-    "distCentre_km": (0, 20, 2),
+    "distCentre_km": (0, 20, 2),         # fits made before the control was dropped
+    DWELLING_AREA: (30.0, 250.0, 20.0),  # m2
+    DSM_SD: (0.0, 10.0, 1.0),            # m
 }
+
+
+def curve_variables(prediction):
+    """
+    The controls a response curve is drawn for: the stored controls with the age-band indicators replaced by the one
+    variable they describe, BUILDING_AGE (a step curve over the age in years).
+    """
+    names = [name for name in (prediction.get("controls") or {}) if name not in AGE_BAND_CONTROLS]
+    if has_age_bands(prediction):
+        names.insert(0, BUILDING_AGE)
+    return names
 
 
 CURVE_POINTS = 25   # points of a curve drawn over a measured range
@@ -728,11 +778,16 @@ def response_effect(prediction, name, x):
     """
     ln-price change of one variable of the stored equation at value `x`, the others held fixed, against its
     reference: an amenity term ('walk:supermarket') against a score of 0, through the fit's form T(A),
-    beta (T(x) - T(0)); a control (BUILDING_AGE, apartmentShare, ...) against the fit's mean of it, gamma (x - mean).
-    None for a variable the fit does not have.
+    beta (T(x) - T(0)); a control (apartmentShare, ...) against the fit's mean of it, gamma (x - mean). The building
+    age of a fit with era bands is the step function of age_effect, against its mean over the areas of the fit
+    (the sum of the band coefficients times the mean of each band indicator). None for a variable the fit does not have.
     """
     form = prediction.get("form", "linear")
     terms, controls = prediction.get("terms") or {}, prediction.get("controls") or {}
+    if name == BUILDING_AGE and has_age_bands(prediction):
+        means = prediction.get("control_means") or {}
+        return age_effect(prediction, x) - sum(controls[band] * means.get(band, 0.0)
+                                               for band in AGE_BAND_CONTROLS if controls.get(band) is not None)
     if terms.get(name) is not None:
         return terms[name] * (access_transform(max(x, SCORE_MIN), form) - access_transform(SCORE_MIN, form))
     if controls.get(name) is not None:

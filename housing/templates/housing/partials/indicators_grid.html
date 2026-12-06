@@ -346,6 +346,7 @@
       <button type="button" class="pm-btn" data-price-model-url="{% url 'housing:price_model_fit' %}" data-price-model-mode="exploratory" title="Accessibility only, from 8 areas: checks the pipeline on a small area, stored but not applied">Fit without controls (exploratory)</button>
       <button type="button" class="pm-btn" data-price-model-url="{% url 'housing:price_model_refreeze' %}" title="Freeze the accessibility baselines of all postcode areas again from the stored accessibility. Do it after the accessibility was recomputed with other settings, then fit the price model.">Re-freeze baselines</button>
       {% if indicators.mp_has_model %}<button type="button" class="pm-btn" data-price-model-url="{% url 'housing:price_model_reprice' %}">Reprice dwellings</button>{% endif %}
+      {% if indicators.mp_old_models %}<button type="button" class="pm-btn" data-price-model-url="{% url 'housing:price_model_delete_old' %}" data-price-model-confirm="Delete the {{ indicators.mp_old_models }} old price model(s)? The active fit is kept." title="Delete every stored fit except the active one">Delete {{ indicators.mp_old_models }} old model(s)</button>{% endif %}
       <button type="button" class="pm-btn" data-add-amenity="builtup.Facility" title="Place a new amenity (shop, stop, school, ...) on the map: the accessibility and the modelled prices around it are recomputed when you save it">Add amenity</button>
       <span class="pm-status" role="status" aria-live="polite"></span>
     </div>

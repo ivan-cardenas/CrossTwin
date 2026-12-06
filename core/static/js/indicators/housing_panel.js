@@ -103,6 +103,7 @@
     document.body.addEventListener('click', function (evt) {
       const btn = evt.target.closest('[data-price-model-url]');
       if (!btn) return;
+      if (btn.dataset.priceModelConfirm && !window.confirm(btn.dataset.priceModelConfirm)) return;
       const card = btn.closest('#modelled-price-card, #rental-card');
       const status = card && card.querySelector('.pm-status');
       const token = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '';
