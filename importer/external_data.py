@@ -3140,6 +3140,14 @@ def import_dataset(
         from . import cbs_woz
         return cbs_woz.fetch(dataset, bbox)
 
+    elif source == "CBS" and fmt == "odata_income_classes":
+        from . import cbs_income_classes
+        return cbs_income_classes.fetch(dataset, bbox)
+
+    elif source == "CBS" and fmt == "odata_buurt_income":
+        from . import cbs_income
+        return cbs_income.fetch(dataset, bbox)
+
     elif source == "CBS" and fmt == "odata_woonlasten":
         from . import cbs_woonlasten
         return cbs_woonlasten.fetch(dataset, bbox)

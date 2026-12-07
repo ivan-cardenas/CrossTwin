@@ -270,17 +270,17 @@ HELP = {
     "housing.affordability": {
         "title": "Affordability (Price-to-Income)",
         "what": "How many years of income it takes to buy the median home.",
-        "how": "Per neighborhood from its recorded median house price and median income, then averaged over the reporting neighborhoods. The badge shows the yearly mortgage cost as a share of income.",
+        "how": "For the year of the slider, from the households (see Household Stress): the median price of the dwellings (modelled price, moved with the price index) over the median yearly disposable income of their households (the CBS history, projected after the last CBS year). The badge is the households' mean housing-cost burden. Without households it falls back to the neighborhood records of that exact year (median house price / median income, averaged), which exist only for the imported years.",
         "eq": [
-            "Price-to-income = {median house price | median income}",
-            "Cost burden = {monthly mortgage payment × 12 | median income} × 100 %",
+            "Price-to-income = {median dwelling price × price index | median household income}",
+            "Cost burden = mean of {12 × rent or mortgage payment | household income} × 100 %",
         ],
-        "note": "≤ 3× is comfortable, 3–5× stretched, above 5× stressed.",
+        "note": "Demographia's Median Multiple categories: up to 3.0× affordable, 3.1–4.0× moderately, 4.1–5.0× seriously and 5.1× or more severely unaffordable. The ruler has one cell per year of income, tinted by its category.",
     },
     "housing.mortgage": {
         "title": "Average Fixed Mortgage Rate",
         "what": "The typical interest rate homebuyers in the area pay, and what that means per month.",
-        "how": "The rate starts at the year's mean new-business rate on loans for house purchase in the Netherlands (DNB MFI statistics), else the province's recorded credit-supply rate (national, the same for every area). The slider is a what-if: it recomputes the monthly payment of the average recorded loan over its average term (30 years without records) as an annuity. Nothing is written.",
+        "how": "The rate starts at the year's mean new-business rate on loans for house purchase in the Netherlands (DNB MFI statistics), else the province's recorded credit-supply rate (national, the same for every area). The slider is a what-if. With recorded mortgages it recomputes the monthly payment of the average recorded loan over its average term as an annuity. Without them the payment is the median over the owner-occupied dwellings of the year: an annuity on the full price (modelled price × price index of the year) over 30 years at the slider's rate, so it follows both the year and the rate, and so do the owners' burden and the stress. Nothing is written.",
         "eq": ["Monthly payment = L × {r | 1 − (1 + r)^(−n)}"],
         "where": [
             ("L", "loan amount"),
@@ -354,23 +354,17 @@ HELP = {
         "eq": ["Price-to-rent = {sale price | monthly rent × 12}"],
         "note": "Higher ratios favour renting: buying costs many years of rent.",
     },
-    "housing.stress": {
-        "title": "Affordability Stress",
-        "what": "How many neighborhoods are under low, moderate or high housing-cost stress.",
-        "how": "Count of neighborhoods per stress level (HousingAffordability). Each level comes from the housing cost (rent and mortgage, weighted by the share of rental homes) as a share of median income, raised by 10 % per standard deviation of below-average socio-economic status (CBS). Median income is the average of the neighborhoods' median incomes for the year. Where the CBS woonquote of renters and owners of the municipality is imported (CBS_Housing_Costs), the median income is split between the two (their implied disposable incomes, rescaled to the neighborhood's rental share) and the burden is the weighted mean of the renters' rent burden and the owners' mortgage burden, both shown under the bar; without it, or without a mortgage, the single blended burden is used.",
+    "housing.household_stress": {
+        "title": "Household Stress",
+        "what": "How many households carry a low, moderate or high housing-cost burden, with one income or two.",
+        "how": "Every dwelling is one household: alone (one income) or a couple with children (two incomes), a seeded draw from the CBS share of one-person households of its neighborhood. Its income is the neighborhood's CBS standardised income of the year, spread around that mean by the household's income class (the national bottom 40 %, middle 40 % or top 20 %, drawn at the neighborhood's CBS shares), times the CBS equivalence factor of its size (1.00 alone, 1.37 couple, 1.67 couple with a child, …), times the renters' or owners' factor. Renters pay the rent of their dwelling (moved with the rent index), owners the annuity on its modelled price (moved with the price index) at the mortgage rate of the slider. Incomes after the last CBS year follow the log-linear trend of the neighborhood's history, shrunk toward its municipality's median trend and clamped to -2…6 % a year. The incomes shown are the medians of the year: of the households' own incomes, of the neighborhoods' standardised incomes, and per income class. The burden is raised by 10 % per standard deviation of below-average socio-economic status (CBS). Nothing is written.",
         "eq": [
-            "Burden = {12 × monthly housing cost | median annual income}",
-            "With CBS tenure incomes: renters' burden = {12 × rent | median income × renters' factor}; owners' = {12 × mortgage | median income × owners' factor}; burden = their mean weighted by the rental share",
-            "Adjusted burden = burden × (1 + 0.10 × −status score)",
-            "Low < 30 %, moderate 30–40 %, high ≥ 40 % of the adjusted burden",
+            "Income = standardised income × class factor × CBS equivalence factor × tenure factor",
+            "Burden = {12 × rent or mortgage payment | income} × (1 + 0.10 × −status score)",
+            "Low < 30 %, moderate 30–40 %, high ≥ 40 %",
+            "Projected income = last income × (1 + g)^(year − last year)",
         ],
-        "note": "The 30 % and 40 % bands follow the common affordability rule and Eurostat's overburden threshold (on gross, not disposable, income). The 10 % per status point is an assumption still to be tested.",
-    },
-    "housing.zoning": {
-        "title": "Zoning & Land Value",
-        "what": "How the zoned land is divided between living, working and mixed uses.",
-        "how": "Zoned area per INSPIRE HILUCS land-use group from the ZoningArea records: residential (5, except 5.2), commercial (3.1, 3.2), industrial (2) and mixed use (5.2). The benchmark is the average recorded price per m² of residential zones.",
-        "eq": ["Share of a use = {zoned area of that use | total zoned area} × 100 %"],
+        "note": "The three income classes spread the households around the neighborhood's mean (the mean itself is kept); a class is drawn independently of the household's make-up, and the CBS shares are classed by household income while the class means are of standardised income. The couple's second income is assumed, not measured. The 30 % and 40 % bands follow the common affordability rule and Eurostat's overburden threshold (on disposable income); the 10 % per status point is an assumption still to be tested.",
     },
 
     # ── Built-up fabric ────────────────────────────────────────────────

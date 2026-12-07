@@ -1181,6 +1181,102 @@ input[type="range"].zone-slider:focus-visible { outline: 1px solid var(--accent)
 .pc-line.pc-projection { stroke: var(--accent); stroke-dasharray: 4 3; }
 .pc-key.pc-projection::before { border-color: var(--accent); border-top-style: dashed; }
 
+/* ── Price-to-income ruler (housing): one cell per year of median household income ──────────────
+   The cells are tinted by their Demographia band (chain.PTI_BANDS) and filled up to the ratio; the fill
+   sweeps left to right once on render (the card's only motion). */
+.pti-card .is-ok   { --band: var(--success); }
+.pti-card .is-warn { --band: var(--warning); }
+.pti-card .is-bad  { --band: var(--error); }
+.pti-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
+.pti-times { font-size: 0.6em; margin-left: 3px; color: var(--text-tertiary); }
+.pti-verdict {
+  font-family: var(--font-display); font-size: 1.15rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.02em; line-height: 1;
+  color: var(--band, var(--text-secondary));
+}
+.pti-ruler { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; height: 20px; }
+.pti-cell {
+  position: relative; overflow: hidden;
+  background: color-mix(in srgb, var(--band) 14%, transparent);
+}
+.pti-cell::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--fill, 0%);
+  background: var(--band);
+  transform-origin: left;
+  animation: ptiFill 70ms linear both;
+  animation-delay: calc(240ms + var(--i, 0) * 70ms);
+}
+@keyframes ptiFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.pti-scale {
+  position: relative; height: 12px; margin-top: -6px;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.pti-scale span { position: absolute; left: calc(var(--at) / 12 * 100%); transform: translateX(-50%); white-space: nowrap; }
+.pti-scale span:first-child { transform: none; }
+.pti-scale span:last-child { transform: translateX(-100%); }
+/* price over income, set as the fraction it is */
+.pti-fraction { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; column-gap: 12px; }
+.pti-amount {
+  font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; line-height: 1.15;
+  font-variant-numeric: tabular-nums; text-align: right; color: var(--text-primary);
+}
+.pti-amount.is-den { border-top: 1px solid var(--text-tertiary); padding-top: 2px; }
+.pti-what {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.pti-empty { font-size: 11px; color: var(--text-tertiary); }
+
+/* ── Household stress (housing): levels bar, the three levels, the high share per group ───────── */
+.stress-bar { display: flex; gap: 2px; height: 8px; }
+.stress-bar > span { min-width: 2px; }
+.stress-bar.is-mini { height: 4px; gap: 1px; }
+#household-stress-card .is-low      { --level: var(--success); }
+#household-stress-card .is-moderate { --level: var(--warning); }
+#household-stress-card .is-high     { --level: var(--error); }
+.stress-bar > span { background: var(--level); }
+.stress-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stress-level { border-top: 2px solid var(--level); padding-top: 6px; }
+.stress-level-name {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--level);
+}
+.stress-level-count {
+  font-family: var(--font-display); font-size: 1.9rem; font-weight: 600; line-height: 1.05;
+  font-variant-numeric: tabular-nums; color: var(--text-primary);
+}
+.stress-level-meta { font-family: var(--font-mono); font-size: 9px; line-height: 1.5; color: var(--text-tertiary); }
+.stress-level-meta b { font-weight: 600; color: var(--text-secondary); }
+.stress-rows { width: 100%; border-collapse: collapse; }
+.stress-rows caption {
+  text-align: left; padding-bottom: 4px;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.stress-rows th, .stress-rows td { padding: 4px 0; border-top: 1px solid var(--border); vertical-align: middle; }
+.stress-rows th { width: 38%; text-align: left; font-weight: 400; font-size: 11px; color: var(--text-secondary); }
+.stress-rows td:nth-child(2) { padding-right: 12px; }
+.stress-rows-high {
+  width: 3.5em; text-align: right;
+  font-family: var(--font-display); font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.hs-incomes-title {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--text-tertiary);
+}
+.hs-incomes dl { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0 0; }
+.hs-incomes dt { font-size: 10px; color: var(--text-tertiary); }
+.hs-incomes dd {
+  margin: 0; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pti-cell::after { animation: none; }
+}
+
 /* Modelled price card (housing): staff buttons and the amenity-term tables */
 .pm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .pm-btn { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 10px; background: transparent; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 0; cursor: pointer; }

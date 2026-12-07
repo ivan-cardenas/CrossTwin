@@ -31,6 +31,7 @@ from .calculations.indicators import (
     calculate_property_indicators,
     calculate_zoning,
     calculate_affordability,
+    calculate_households,
     calculate_modelled_price,
 )
 from core.http import problem
@@ -73,6 +74,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
     zoning = calculate_zoning(adminUnit)
     affordability = calculate_affordability(adminUnit, year)
     modelled_price = calculate_modelled_price(adminUnit)
+    households = calculate_households(adminUnit)
 
     return {
         'adminUnit': adminUnit,
@@ -95,6 +97,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
         'zoning': zoning,
         'affordability': affordability,
         'modelled_price': modelled_price,
+        'households': households,
     }
 
 
@@ -389,14 +392,25 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     if demand_units:
         supply_coverage_pct = round(usable_units / demand_units * 100, 1)
 
-    # Affordability: housing cost burden (mortgage or rent / income)
+    # Affordability: housing cost burden (mortgage or rent / income). Without recorded loans the payment is the
+    # median mortgage of the neighborhoods (annuity on the WOZ value at the rate); the slider recomputes the
+    # neighborhoods' burdens and stress levels at its rate (chain.what_if_affordability, never written).
     income = aff.get('avg_median_income')
-    cost_burden_pct = None
-    if income and income > 0 and avg_monthly:
+    stress = aff.get('stress_distribution', {})
+    renter_burden, owner_burden = aff.get('avg_renter_burden_pct'), aff.get('avg_owner_burden_pct')
+    mean_burden = aff.get('avg_burden_pct')
+    median_mortgage = aff.get('avg_median_mortgage')
+    if rate_whatif and aff.get('records'):
+        moved = chain.what_if_affordability(aff['records'], effective_rate)
+        stress, median_mortgage, mean_burden = moved['stress_distribution'], moved['avg_mortgage'], moved['avg_burden_pct']
+        renter_burden, owner_burden = moved['avg_renter_burden_pct'], moved['avg_owner_burden_pct']
+    if not avg_monthly:
+        avg_monthly = median_mortgage
+    cost_burden_pct = mean_burden
+    if cost_burden_pct is None and income and income > 0 and avg_monthly:
         cost_burden_pct = round(avg_monthly * 12 / income * 100, 1)
 
     # Stress distribution totals
-    stress = aff.get('stress_distribution', {})
     stress_total = sum(stress.values()) if stress else 0
 
     modelled_summary = (data.get('modelled_price') or {}).get('summary') or {}
@@ -406,6 +420,32 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     age_factor = (chain.mean_age_factor(getattr(fit, 'predictor', None) or {}, modelled_summary.get('by_year'), year, fit.wozYear)
                   if (fit and year) else 1.0)
     modelled = _modelled_price_indicators(data.get('modelled_price') or {}, hpi_factor * age_factor)
+
+    # Affordability stress per household of the scenario year (chain.household_distribution; nothing is written):
+    # incomes follow the trend of the CBS history, rents the rent index, prices the price index, owners' payments the rate.
+    rent_curve = (data.get('rent_history') or {}).get('curve')
+    rent_factor = chain.rent_year_factor(rent_curve, year, rent_curve['observed'][-1][0]) if (rent_curve and year) else 1.0
+    household_inputs = data.get('households') or {}
+    household_stress = chain.household_distribution(
+        household_inputs.get('households') or [], household_inputs.get('areas') or {}, year,
+        effective_rate, rent_factor=rent_factor, price_factor=hpi_factor) if year else None
+    if household_stress and not household_stress['households'] and not household_stress['incomes']['household']:
+        household_stress = None
+    # Price-to-income of the scenario year: the households' median multiple (prices follow the price index, incomes the
+    # CBS history and its trend); the neighborhood records of that exact year only without households.
+    year_incomes = (household_stress or {}).get('incomes') or {}
+    affordability_index = year_incomes.get('price_to_income') or aff.get('avg_affordability_index')
+    if household_stress and household_stress['mean_burden_pct'] is not None:
+        cost_burden_pct = household_stress['mean_burden_pct']
+        renter_burden = household_stress['tenure_burden_pct']['renter']
+        owner_burden = household_stress['tenure_burden_pct']['owner']
+    # Monthly mortgage cost: the recorded mortgages when there are any; else the owner households of the year (annuity on
+    # each dwelling's price x the price index at the slider's rate), so it follows the year and the rate.
+    avg_loan, total_mortgages = mtg.get('avg_loan_amount'), mtg.get('total_mortgages', 0)
+    mortgage_basis = 'recorded' if total_mortgages else ('neighborhoods' if avg_monthly else None)
+    owners = (household_stress or {}).get('mortgage') or {}
+    if not total_mortgages and owners.get('payment'):
+        avg_monthly, avg_loan, total_mortgages, mortgage_basis = owners['payment'], owners['loan'], owners['owners'], 'households'
 
     return {
         **modelled,
@@ -464,8 +504,10 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'lti_limit': mtg.get('lti_limit'),
         'approval_rate': mtg.get('approval_rate'),
         'avg_monthly_payment': avg_monthly,
-        'avg_loan_amount': mtg.get('avg_loan_amount'),
-        'total_mortgages': mtg.get('total_mortgages', 0),
+        'avg_loan_amount': avg_loan,
+        'total_mortgages': total_mortgages,
+        'mortgage_basis': mortgage_basis,
+        'mortgage_term': chain.MORTGAGE_DEFAULT_TERM_YEARS,
 
         # -- Rent --
         'avg_monthly_rent': rent.get('avg_monthly_rent'),
@@ -520,20 +562,72 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'zoning_residential_benchmark_EUR_sqm': zoning.get('by_type', {}).get('residential', {}).get('avg_benchmark_EUR_sqm'),
 
         # -- Affordability --
-        'affordability_index': aff.get('avg_affordability_index'),
+        'affordability_index': affordability_index,
+        'affordability_band': chain.pti_band(affordability_index),
+        'affordability_ruler': _pti_ruler(affordability_index),
+        'affordability_ruler_overflow': bool(affordability_index and affordability_index > chain.PTI_SCALE_YEARS),
+        'stress_bars': _stress_rows(household_stress),
+        'affordability_from_households': bool(year_incomes.get('price_to_income')),
+        'year_incomes': year_incomes,
+        'incomes_projected': bool(household_stress and household_stress['projected']),
         'median_income': income,
         'median_expenditure': aff.get('avg_median_expenditure'),
         'median_disposable_income': aff.get('avg_median_disposable'),
         'median_house_price': aff.get('avg_median_house_price'),
         'cost_burden_pct': cost_burden_pct,
-        'renter_burden_pct': aff.get('avg_renter_burden_pct'),
-        'owner_burden_pct': aff.get('avg_owner_burden_pct'),
+        'renter_burden_pct': renter_burden,
+        'owner_burden_pct': owner_burden,
         'stress_low': stress.get('low', 0),
         'stress_moderate': stress.get('moderate', 0),
         'stress_high': stress.get('high', 0),
         'stress_total': stress_total,
         'neighborhoods_reported': aff.get('neighborhoods_reported', 0),
+
+        # -- Affordability stress per household --
+        'household_stress': household_stress,
+        'household_assignable': not household_inputs.get('households'),
+        'income_growth_pct': _median_growth(household_inputs.get('areas') or {}),
     }
+
+
+def _pti_ruler(ratio):
+    """Cells of the price-to-income ruler: one per year of income, {'fill' (% of the cell), 'status' (its band)}."""
+    if not ratio:
+        return []
+    return [{'fill': round(min(max(ratio - i, 0.0), 1.0) * 100), 'status': chain.pti_band(i + 1)['status']}
+            for i in range(chain.PTI_SCALE_YEARS)]
+
+
+def _stress_rows(stress):
+    """
+    The household-stress bars: {'total', 'levels': [{key, label, band, count, pct}], 'rows': [{label, total, low, moderate,
+    high, high_pct}]} (shares in %, of the households of each row); None without households.
+    """
+    if not stress or not stress['households']:
+        return None
+
+    def shares(levels):
+        total = sum(levels.values())
+        return {**{k: round(100.0 * levels[k] / total, 1) if total else 0 for k in ('low', 'moderate', 'high')}, 'total': total}
+
+    total = stress['households']
+    bands = (('low', 'Low', '< 30 %'), ('moderate', 'Moderate', '30–40 %'), ('high', 'High', '≥ 40 %'))
+    levels = [{'key': k, 'label': label, 'band': band, 'count': stress['levels'][k],
+               'pct': round(100.0 * stress['levels'][k] / total)} for k, label, band in bands]
+    groups = [('Alone, one income', stress['earners'][1]), ('Couple, two incomes', stress['earners'][2])]
+    groups += [(f'{name.capitalize()} income class', stress['classes'][name]) for name in chain.INCOME_CLASSES]
+    rows = []
+    for label, group in groups:
+        share = shares(group)
+        if share['total']:
+            rows.append({'label': label, **share, 'high_pct': round(share['high'])})
+    return {'total': total, 'levels': levels, 'rows': rows}
+
+
+def _median_growth(areas):
+    """Median projected income growth (% a year) of the neighborhoods with an income trend; None without one."""
+    growths = sorted(a['trend']['growth_pct'] for a in areas.values() if a.get('trend'))
+    return round(chain.median(growths), 1) if growths else None
 
 
 # -- views --------------------------------------------------------------------
@@ -717,6 +811,36 @@ def price_model_reprice(request):
         logging.getLogger(__name__).exception('Repricing failed')
         return problem(500, 'The repricing failed; see the server log.')
     return JsonResponse(summary)
+
+
+@require_POST
+def household_assign(request):
+    """
+    Draw the household (one adult or a couple with children) of every dwelling from the CBS share of one-person households
+    of its neighborhood (staff). Seeded, so a rerun gives the same households.
+    """
+    from .calculations import chain, households
+
+    if not request.user.is_staff:
+        return problem(403, 'Log in as a staff user to assign the households.')
+    try:
+        seed = int(request.POST.get('seed') or chain.HOUSEHOLD_SEED)
+        city = int(request.POST['city']) if request.POST.get('city') else None
+    except ValueError:
+        return problem(400, 'The seed and the city must be whole numbers.')
+    try:
+        result = households.assign_households(city_id=city, seed=seed)
+    except Exception:
+        logging.getLogger(__name__).exception('Household assignment failed')
+        return problem(500, 'The household assignment failed; see the server log.')
+    message = (f"{result['households']} of {result['dwellings']} dwellings got a household: {result['alone']} alone, "
+               f"{result['couples']} couples with {result['children']} children (seed {result['seed']}).")
+    if result['households'] and result['classed'] < result['households']:
+        message += (f" {result['households'] - result['classed']} have no income class (import CBS_Income_<year> for the"
+                    f" low/high income shares, then assign again).")
+    if result['no_share']:
+        message += f" {result['no_share']} have no one-person share (import CBS_Households and CBS_OnePersonHouseholds)."
+    return JsonResponse({**result, 'message': message})
 
 
 @require_POST

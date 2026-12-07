@@ -1771,6 +1771,60 @@ EXTERNAL_DATA_CATALOG.extend(
     for year, table, woz_key, stock_key in _WOZ_TABLES
 )
 
+# Household income per neighborhood, from the same tables. CBS has no median household income per buurt: the
+# standardised disposable income (x 1 000 EUR, mean) is the closest household figure; the column key changes with the
+# table. Handler: importer/cbs_income.py -> housing.HousingAffordability.
+_INCOME_KEYS = {2019: "GemGestandaardiseerdInkomenVanHuish_75", 2020: "GemGestandaardiseerdInkomenVanHuish_75",
+                2021: "GemGestandaardiseerdInkomenVanHuish_75", 2022: "GemGestandaardiseerdInkomenVanHuish_75",
+                2023: "GemGestandaardiseerdInkomenVanHuish_84", 2024: "GemGestandaardiseerdInkomen_83"}
+# share of the households in the national 40 % lowest / 20 % highest disposable income, per table year
+_INCOME_CLASS_KEYS = {2019: ("k_40HuishoudensMetLaagsteInkomen_76", "k_20HuishoudensMetHoogsteInkomen_77"),
+                      2020: ("k_40HuishoudensMetLaagsteInkomen_76", "k_20HuishoudensMetHoogsteInkomen_77"),
+                      2021: ("k_40HuishoudensMetLaagsteInkomen_76", "k_20HuishoudensMetHoogsteInkomen_77"),
+                      2022: ("k_40HuishoudensMetLaagsteInkomen_76", "k_20HuishoudensMetHoogsteInkomen_77"),
+                      2023: ("k_40HuishoudensMetLaagsteInkomen_85", "k_20HuishoudensMetHoogsteInkomen_86"),
+                      2024: ("k_40HuishoudensMetLaagsteInkomen_84", "k_20HuishoudensMetHoogsteInkomen_85")}
+
+EXTERNAL_DATA_CATALOG.extend(
+    {
+        "key": f"CBS_Income_{year}",
+        "source": "CBS",
+        "category": "Housing",
+        "name": f"Household income per neighborhood {year} ({table})",
+        "description": (
+            "CBS mean standardised disposable household income of each neighborhood (x 1 000 EUR; CBS has no median "
+            "household income per buurt), stored as the income of the neighborhood's housing affordability record of "
+            "the year. The record then derives the rent (median of the stored rentals), the mortgage payment (DNB "
+            "rate x WOZ value) and the affordability stress. Import neighborhoods first; import the WOZ values, "
+            "the CBS Woonlasten and the DNB mortgage rates for the full chain. Neighborhoods without a CBS value get no record."),
+        "target_model": "housing.HousingAffordability",
+        "table_id": table,
+        "format": "odata_buurt_income",
+        "requires_bbox": True,
+        "requires_model": "administrative.Neighborhood",
+        "params": {"year": year, "income_key": _INCOME_KEYS[year], "low_key": _INCOME_CLASS_KEYS[year][0],
+                   "high_key": _INCOME_CLASS_KEYS[year][1]},
+        "enabled": True,
+    }
+    for year, table, _woz_key, _stock_key in _WOZ_TABLES
+)
+
+EXTERNAL_DATA_CATALOG.append({
+    "key": "CBS_Income_Classes",
+    "source": "CBS",
+    "category": "Housing",
+    "name": "Household income by 10 % group, national (CBS 83739NED)",
+    "description": (
+        "CBS national mean standardised disposable income of each 10 % group (decile) of the private households, "
+        "yearly. With the shares of each neighborhood's households in the national low 40 % and top 20 % (imported with "
+        "CBS_Income_<year>) it spreads the households of a neighborhood around its mean income in the household stress."),
+    "target_model": "housing.IncomeClassMean",
+    "table_id": "83739NED",
+    "format": "odata_income_classes",
+    "requires_bbox": False,
+    "enabled": True,
+})
+
 # ══════════════════════════════════════════════════════════════════════════
 # House price index (CBS, national) and mortgage rates (DNB, national)
 # ══════════════════════════════════════════════════════════════════════════

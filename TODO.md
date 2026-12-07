@@ -67,7 +67,7 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [ ] House prices, first real run (Phase 3 of `docs/ACCESSIBILITY_PLAN.md`): `housing.WOZValue` and `CBS_WOZ_2024` still need a run on Delft (NVM was removed 2026-11-27).
 - [ ] `Zoning_Status -> Property` — `Property` has no `save()` logic
 - [ ] `Property -> House_Price_Index/Mortgage` — `Mortgage`/`HousePriceIndex` `calculations.py` functions only average pre-existing stored values
-- [ ] `Rent/Mortgage/Water_Tariff_Afford -> Income_Expenses` — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` are typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
+- [ ] `Water_Tariff_Afford -> Income_Expenses` (rent and mortgage are derived since 2026-12-07; the income is imported from CBS as the mean standardised disposable income, not a median) — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` were typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
 - [ ] Validate the affordability-stress parameters (`housing/calculations/chain.py`): 30/40 % bands on gross income (Eurostat uses disposable income) and the `SES_WEIGHT` = 10 %/SD, which is a calibration assumption without a published coefficient; run a sensitivity check
 - [ ] `Credit_Supply -> Mortgage` — unimplemented
 - [ ] No `NumberUsers` model — `NumberUsers -> Water_Tariff_Afford` unimplemented (`MeteredResidential.userAffordability_PCT` is a flat input)

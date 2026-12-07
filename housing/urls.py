@@ -9,6 +9,7 @@ urlpatterns = [
     path('price-model/reprice/', views.price_model_reprice, name='price_model_reprice'),
     path('price-model/delete-old/', views.price_model_delete_old, name='price_model_delete_old'),
     path('tenure/assign/', views.tenure_assign, name='tenure_assign'),
+    path('households/assign/', views.household_assign, name='household_assign'),
     path('indicators/<str:level>/<str:location>/<int:year>/', views.housing_indicators, name='housing_indicators'),
     path('indicators/<str:level>/<str:location>/<int:year>/recalculate/',
          views.recalculate_indicators,

@@ -45,46 +45,41 @@
     {% endif %}
   </div>
 
-  <!-- Affordability (Price-to-Income) -->
-  <div class="card is-headline gauge"
-       data-gauge-val="{{ indicators.affordability_index|default:0 }}"
-       data-gauge-id="gauge-afford">
+  <!-- Price-to-income: the ruler counts the years of household income the median dwelling costs, one cell per year,
+       each cell in the colour of its Demographia band (chain.PTI_BANDS) -->
+  <div class="card is-headline pti-card">
     <div class="gauge-header">
       <div class="card-icon">🏦</div>
-      <div class="card-label">Affordability (Price-to-Income)</div>
+      <div class="card-label">Price-to-Income</div>
       {% info_help "housing.affordability" %}
     </div>
-    <div class="gauge-body" style="flex:1; display:flex; justify-content:center; align-items:center;">
-      <svg viewBox="0 0 100 100" width="110" height="110" aria-hidden="true">
-        <circle cx="50" cy="50" r="38"
-                fill="none" stroke="currentColor" stroke-opacity="0.06" stroke-width="12"/>
-        <circle id="gauge-afford"
-                cx="50" cy="50" r="38"
-                fill="none" stroke="#2E6478" stroke-width="12"
-                stroke-linecap="round"
-                stroke-dasharray="238.76"
-                stroke-dashoffset="238.76"
-                transform="rotate(-90 50 50)"
-                style="transition: stroke-dashoffset 1.2s cubic-bezier(0.16,1,0.3,1)"/>
-        <text x="26" y="40" text-anchor="middle"
-              font-family="var(--font-mono)" font-size="6.5"
-              fill="currentColor" fill-opacity="0.45">10x</text>
-        <text x="50" y="46" text-anchor="middle"
-              font-family="var(--font-base)" font-size="18" font-weight="700"
-              fill="currentColor" id="gauge-afford-txt">–</text>
-        <text x="50" y="59" text-anchor="middle"
-              font-family="var(--font-mono)" font-size="8"
-              fill="currentColor" fill-opacity="0.45">income multiples</text>
-      </svg>
+    {% if indicators.affordability_index %}
+    {% with band=indicators.affordability_band %}
+    <div class="pti-figure">
+      <div class="card-value">{{ indicators.affordability_index|floatformat:"1u" }}<span class="pti-times">×</span></div>
+      <div class="pti-verdict is-{{ band.status }}">{{ band.label }}</div>
     </div>
-    {% if indicators.cost_burden_pct %}
-    <div id="gauge-afford-badge"
-         style="font-size:9px; letter-spacing:0.12em; text-transform:uppercase;
-                padding:3px 8px; border-radius:4px; align-self:flex-start; margin-top:-6px;
-                color:rgba(var(--accent-1-rgb), 0.6); background:rgba(var(--accent-1-rgb), 0.06);
-                border:1px solid rgba(var(--accent-1-rgb), 0.1);">
-      {{ indicators.cost_burden_pct }}% of income on housing
+    <div class="pti-ruler" role="img" aria-label="The median dwelling costs {{ indicators.affordability_index|floatformat:'1u' }} years of median household income: {{ band.label|lower }}">
+      {% for cell in indicators.affordability_ruler %}<span class="pti-cell is-{{ cell.status }}" style="--fill:{{ cell.fill }}%; --i:{{ forloop.counter0 }}"></span>{% endfor %}
     </div>
+    <div class="pti-scale" aria-hidden="true">
+      <span style="--at:0">0</span><span style="--at:3">3</span><span style="--at:5">5</span><span style="--at:12">12{% if indicators.affordability_ruler_overflow %}+{% endif %} years</span>
+    </div>
+    {% endwith %}
+    {% if indicators.affordability_from_households %}
+    <div class="pti-fraction">
+      <span class="pti-amount">€ {{ indicators.year_incomes.price|intcomma }}</span>
+      <span class="pti-what">Median dwelling, {{ indicators.year|unlocalize }}</span>
+      <span class="pti-amount is-den">€ {{ indicators.year_incomes.household|intcomma }}</span>
+      <span class="pti-what">Median household income{% if indicators.incomes_projected %}, projected{% endif %}</span>
+    </div>
+    {% endif %}
+    <div class="card-unit">
+      {% if indicators.cost_burden_pct %}Housing costs take {{ indicators.cost_burden_pct|unlocalize }}% of household income{% endif %}
+      {% if not indicators.affordability_from_households %}{% if indicators.cost_burden_pct %}<br>{% endif %}From the neighborhood records of {{ indicators.year|unlocalize }}{% endif %}
+    </div>
+    {% else %}
+    <div class="pti-empty">No price-to-income for {{ indicators.year|unlocalize }} yet. Assign households (Household Stress) and import the neighborhood incomes (CBS_Income).</div>
     {% endif %}
   </div>
 
@@ -118,6 +113,7 @@
                  aria-label="Mortgage rate what-if"
                  min="{{ indicators.mortgage_rate_min|unlocalize }}" max="{{ indicators.mortgage_rate_max|unlocalize }}" step="0.01"
                  value="{{ indicators.mortgage_rate|default_if_none:0|unlocalize }}"
+                 data-default="{{ indicators.mortgage_rate_stored|default_if_none:''|unlocalize }}"
                  {% if indicators.mortgage_rate_stored is None %}disabled{% endif %}
                  hx-get="{% url 'housing:recalculate_indicators' level location year %}"
                  hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}"}'
@@ -128,23 +124,30 @@
         <div class="slider-threshold-labels"><span>0</span><span>5</span><span>10</span></div>
       </div>
       <div style="font-size:10px; color:rgba(var(--accent-1-rgb), 0.45);">
-        {% if indicators.mortgage_rate_stored is not None %}Starts at {{ indicators.mortgage_rate_stored|unlocalize }}% ({{ indicators.mortgage_rate_source }}){% if indicators.mortgage_rate_whatif %} · what-if{% endif %}{% else %}No historical mortgage rate yet: import <em>Mortgage interest rates, monthly (DNB)</em> in Retrieve Data.{% endif %}
+        {% if indicators.mortgage_rate_stored is not None %}Starts at {{ indicators.mortgage_rate_stored|unlocalize }}% ({{ indicators.mortgage_rate_source }}){% if indicators.mortgage_rate_whatif %} · what-if, kept when the year changes <button type="button" class="pm-btn" data-whatif-reset="mortgage-rate-slider" title="Back to the rate of the year">Reset</button>{% endif %}{% else %}No historical mortgage rate yet: import <em>Mortgage interest rates, monthly (DNB)</em> in Retrieve Data.{% endif %}
       </div>
     </div>
     <div style="display:flex; gap:16px; margin-top:10px;">
       <div>
-        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">Monthly Payment</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">€ {{ indicators.avg_monthly_payment|default:"–" }}</div>
+        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">{% if indicators.mortgage_basis == 'recorded' %}Avg{% else %}Median{% endif %} Monthly Payment</div>
+        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">€ {{ indicators.avg_monthly_payment|floatformat:0|intcomma|default:"–" }}</div>
       </div>
       <div>
-        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">Avg Loan</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">€ {{ indicators.avg_loan_amount|default:"–" }}</div>
+        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">{% if indicators.mortgage_basis == 'households' %}Median Loan{% else %}Avg Loan{% endif %}</div>
+        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">€ {{ indicators.avg_loan_amount|floatformat:0|intcomma|default:"–" }}</div>
       </div>
       <div>
-        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">Mortgages</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.total_mortgages }}</div>
+        <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45); text-transform:uppercase; letter-spacing:0.1em;">{% if indicators.mortgage_basis == 'households' %}Owner Homes{% else %}Mortgages{% endif %}</div>
+        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.total_mortgages|intcomma }}</div>
       </div>
     </div>
+    {% if indicators.mortgage_basis == 'households' %}
+    <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45);">
+      {{ indicators.year|unlocalize }}: annuity on each owner-occupied dwelling's modelled price × price index at {{ indicators.mortgage_rate|unlocalize }}% over {{ indicators.mortgage_term }} years{% if indicators.owner_burden_pct is not None %} · owners pay {{ indicators.owner_burden_pct }}%, renters {{ indicators.renter_burden_pct|default:"–" }}% of their income{% endif %}
+    </div>
+    {% elif indicators.mortgage_basis == 'neighborhoods' %}
+    <div style="font-size:9px; color:rgba(var(--accent-1-rgb), 0.45);">Neighborhood records of {{ indicators.year|unlocalize }} (annuity on the WOZ value)</div>
+    {% endif %}
   </div>
 
   <!-- House Price Index -->
@@ -223,6 +226,7 @@
                  name="hpi_long_run"
                  min="{{ indicators.hpi_long_run_min|unlocalize }}" max="{{ indicators.hpi_long_run_max|unlocalize }}" step="0.05"
                  value="{{ indicators.hpi_long_run|default_if_none:0|unlocalize }}"
+                 data-default="{{ indicators.hpi_long_run_default|default_if_none:''|unlocalize }}"
                  {% if indicators.hpi_long_run_default is None %}disabled{% endif %}
                  hx-get="{% url 'housing:recalculate_indicators' level location year %}"
                  hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}"}'
@@ -233,7 +237,7 @@
         <div class="slider-threshold-labels"><span>0</span><span>5</span><span>10</span></div>
       </div>
       <div style="font-size:10px; color:rgba(var(--accent-1-rgb), 0.45);">
-        {% if indicators.hpi_long_run_default is not None %}Starts at the average of the whole series ({{ indicators.hpi_long_run_default|unlocalize }}% a year); the recent trend ({{ indicators.hpi_recent_pct|unlocalize }}%) fades to it, halfway after {{ indicators.hpi_half_life }} years.{% else %}Needs at least 3 years of the index: import <em>House price index, national (CBS 85773ENG)</em> in Retrieve Data.{% endif %}
+        {% if indicators.hpi_long_run_default is not None %}Starts at the average of the whole series ({{ indicators.hpi_long_run_default|unlocalize }}% a year); the recent trend ({{ indicators.hpi_recent_pct|unlocalize }}%) fades to it, halfway after {{ indicators.hpi_half_life }} years.{% if indicators.hpi_long_run_whatif %} What-if, kept when the year changes <button type="button" class="pm-btn" data-whatif-reset="hpi-long-run-slider" title="Back to the average of the series">Reset</button>{% endif %}{% else %}Needs at least 3 years of the index: import <em>House price index, national (CBS 85773ENG)</em> in Retrieve Data.{% endif %}
       </div>
     </div>
     <div style="margin-top:auto; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
@@ -416,7 +420,7 @@
   </div>
 
   <!-- Rental Market -->
-  <div class="card c2" id="rental-card">
+  <div class="card c2 wide" id="rental-card">
     <div class="gauge-header">
       <div class="card-icon">🔑</div>
       <div class="card-label">Rental Market</div>
@@ -465,75 +469,77 @@
     {% endif %}
   </div>
 
-  <!-- Affordability Stress Distribution -->
-  <div class="card is-headline wide">
+  <!-- Affordability stress per household -->
+  <div class="card is-headline wide" id="household-stress-card">
     <div class="gauge-header">
-      <div class="card-icon">⚠️</div>
-      <div class="card-label">Affordability Stress</div>
-      {% info_help "housing.stress" %}
+      <div class="card-icon">🏠</div>
+      <div class="card-label">Household Stress</div>
+      {% info_help "housing.household_stress" %}
     </div>
-    <div class="bar-track" style="height:10px; display:flex;">
-      {% if indicators.stress_total %}
-      <div style="width:{% widthratio indicators.stress_low indicators.stress_total 100 %}%; background:#22c55e;"></div>
-      <div style="width:{% widthratio indicators.stress_moderate indicators.stress_total 100 %}%; background:#f59e0b;"></div>
-      <div style="width:{% widthratio indicators.stress_high indicators.stress_total 100 %}%; background:#ef4444;"></div>
-      {% endif %}
+    {% if indicators.household_stress %}
+    {% with hs=indicators.household_stress %}
+    <!-- Households per stress level (bands of chain.affordability_stress_level), then the share under high stress per group -->
+    {% with sb=indicators.stress_bars %}
+    {% if sb %}
+    <div class="stress-bar" role="img" aria-label="{{ sb.total }} households: {% for l in sb.levels %}{{ l.count }} {{ l.label|lower }}{% if not forloop.last %}, {% endif %}{% endfor %} housing-cost stress">
+      {% for l in sb.levels %}{% if l.count %}<span class="is-{{ l.key }}" style="flex-grow:{{ l.count }}"></span>{% endif %}{% endfor %}
     </div>
-    <div style="display:flex; gap:16px; margin-top:10px;">
-      <div>
-        <div style="font-size:9px; color:#22c55e; text-transform:uppercase; letter-spacing:0.1em;">Low</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.stress_low }}</div>
+    <div class="stress-levels">
+      {% for l in sb.levels %}
+      <div class="stress-level is-{{ l.key }}">
+        <div class="stress-level-name">{{ l.label }}</div>
+        <div class="stress-level-count">{{ l.count|intcomma }}</div>
+        <div class="stress-level-meta"><b>{{ l.pct }}%</b> of households<br>{{ l.band }} of income</div>
       </div>
-      <div>
-        <div style="font-size:9px; color:#f59e0b; text-transform:uppercase; letter-spacing:0.1em;">Moderate</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.stress_moderate }}</div>
-      </div>
-      <div>
-        <div style="font-size:9px; color:#ef4444; text-transform:uppercase; letter-spacing:0.1em;">High</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.stress_high }}</div>
-      </div>
+      {% endfor %}
     </div>
-    <div style="margin-top:6px; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
-      {{ indicators.neighborhoods_reported }} neighborhoods reporting · median income € {{ indicators.median_income|default:"–" }}
-      {% if indicators.renter_burden_pct or indicators.owner_burden_pct %}<br>Housing cost burden: renters {{ indicators.renter_burden_pct|default:"–" }}% · owners {{ indicators.owner_burden_pct|default:"–" }}% of their income (mean of the neighborhoods)
-      {% endif %}
+    {% if sb.rows %}
+    <table class="stress-rows">
+      <caption>High stress by household</caption>
+      <tbody>
+        {% for r in sb.rows %}
+        <tr>
+          <th scope="row">{{ r.label }}</th>
+          <td><span class="stress-bar is-mini" aria-hidden="true">{% if r.low %}<span class="is-low" style="flex-grow:{{ r.low|unlocalize }}"></span>{% endif %}{% if r.moderate %}<span class="is-moderate" style="flex-grow:{{ r.moderate|unlocalize }}"></span>{% endif %}{% if r.high %}<span class="is-high" style="flex-grow:{{ r.high|unlocalize }}"></span>{% endif %}</span></td>
+          <td class="stress-rows-high">{{ r.high_pct }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% endif %}
+    {% endwith %}
+    {% if hs.incomes.household %}
+    <div class="hs-incomes">
+      <div class="hs-incomes-title">Median disposable income, {{ indicators.year|unlocalize }}{% if hs.projected %} (projected){% else %} (CBS){% endif %}</div>
+      <dl>
+        <div><dt>Household</dt><dd>€ {{ hs.incomes.household|intcomma }}</dd></div>
+        <div><dt>Standardised</dt><dd>€ {{ hs.incomes.standardised|intcomma }}</dd></div>
+        {% if hs.incomes.classes.low %}
+        <div><dt>Low class</dt><dd>€ {{ hs.incomes.classes.low|intcomma }}</dd></div>
+        <div><dt>Middle class</dt><dd>€ {{ hs.incomes.classes.middle|intcomma|default:"–" }}</dd></div>
+        <div><dt>High class</dt><dd>€ {{ hs.incomes.classes.high|intcomma|default:"–" }}</dd></div>
+        {% endif %}
+      </dl>
     </div>
-  </div>
-
-  <!-- Zoning & Land Value -->
-  <div class="card wide">
-    <div class="gauge-header">
-      <div class="card-icon">🗺️</div>
-      <div class="card-label">Zoning & Land Value</div>
-      {% info_help "housing.zoning" %}{% include "partials/_show_on_map.html" with layers="builtup.ZoningArea" label="zoning" %}
+    {% endif %}
+    <div class="card-unit">
+      {{ hs.households|intcomma }} households{% if hs.mean_burden_pct %}, mean burden {{ hs.mean_burden_pct|unlocalize }}% of income{% endif %}
+      {% if hs.projected %}<br>Incomes projected from the CBS history{% if indicators.income_growth_pct is not None %}, median {{ indicators.income_growth_pct|unlocalize }}% a year{% endif %}{% endif %}
+      {% if hs.skipped %}<br>{{ hs.skipped|intcomma }} dwellings without income or cost are left out{% endif %}
     </div>
-    <div class="bar-track" style="height:10px; display:flex;">
-      <div style="width:{{ indicators.zoning_residential_pct }}%; background:#2E6478;"></div>
-      <div style="width:{{ indicators.zoning_commercial_pct }}%; background:#22c55e;"></div>
-      <div style="width:{{ indicators.zoning_industrial_pct }}%; background:#f59e0b;"></div>
-      <div style="width:{{ indicators.zoning_mixed_pct }}%; background:#ef4444;"></div>
+    {% endwith %}
+    {% elif indicators.household_assignable %}
+    <div style="font-size:11px; color:rgba(var(--accent-1-rgb), 0.5);">No households yet: assign them from the CBS one-person shares{% if not can_fit_price_model %} (staff){% endif %}, and import the neighborhood incomes (CBS_Income).</div>
+    {% else %}
+    <div style="font-size:11px; color:rgba(var(--accent-1-rgb), 0.5);">No household has an income and a cost yet: import the neighborhood incomes (CBS_Income), the WOZ values and the DNB mortgage rates.</div>
+    {% endif %}
+    {% if can_fit_price_model %}
+    <div style="margin-top:6px;">
+      <button type="button" class="pm-btn" data-price-model-url="{% url 'housing:household_assign' %}" title="Draw one adult or a couple with children for every dwelling from the CBS share of one-person households of its neighborhood">Assign households</button>
+      <span class="pm-status" style="font-size:9px;"></span>
     </div>
-    <div style="display:flex; gap:16px; margin-top:10px; flex-wrap:wrap;">
-      <div>
-        <div style="font-size:9px; color:#2E6478; text-transform:uppercase; letter-spacing:0.1em;">Residential</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.zoning_residential_pct }}%</div>
-      </div>
-      <div>
-        <div style="font-size:9px; color:#22c55e; text-transform:uppercase; letter-spacing:0.1em;">Commercial</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.zoning_commercial_pct }}%</div>
-      </div>
-      <div>
-        <div style="font-size:9px; color:#f59e0b; text-transform:uppercase; letter-spacing:0.1em;">Industrial</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.zoning_industrial_pct }}%</div>
-      </div>
-      <div>
-        <div style="font-size:9px; color:#ef4444; text-transform:uppercase; letter-spacing:0.1em;">Mixed</div>
-        <div style="font-family:var(--font-base); font-size:0.9rem; font-weight:600;">{{ indicators.zoning_mixed_pct }}%</div>
-      </div>
-    </div>
-    <div style="margin-top:6px; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
-      Residential land benchmark: € {{ indicators.zoning_residential_benchmark_EUR_sqm|default:"–" }} / m² · {{ indicators.zoning_total_area_sqm }} m² zoned
-    </div>
+    {% endif %}
   </div>
 
 </div>

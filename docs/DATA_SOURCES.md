@@ -6,7 +6,7 @@ do not edit by hand. Stored rows record their own source (dataset key, scene, st
 
 ## 1. Importer catalog (Retrieve Data from APIs)
 
-89 datasets from 12 providers.
+96 datasets from 12 providers.
 
 ### Publieke Dienstverlening Op de Kaart
 
@@ -49,6 +49,13 @@ Dutch national statistics data platform. Open data, no authentication required. 
 | `CBS_Households` | Private households 2014- (86291NED) | Housing | `housing.HouseholdSize` | CBS table `86291NED` |
 | `CBS_Housing` | Housing Lifecycle (86098NED) | Housing | `housing.HousingSupplyDemand` | CBS table `86098NED` |
 | `CBS_Housing_Costs` | Rent and housing cost burden by tenure 2015- (85950NED) | Housing | `housing.RentLevel` | CBS table `85950NED` |
+| `CBS_Income_2019` | Household income per neighborhood 2019 (84583NED) | Housing | `housing.HousingAffordability` | CBS table `84583NED` |
+| `CBS_Income_2020` | Household income per neighborhood 2020 (84799NED) | Housing | `housing.HousingAffordability` | CBS table `84799NED` |
+| `CBS_Income_2021` | Household income per neighborhood 2021 (85039NED) | Housing | `housing.HousingAffordability` | CBS table `85039NED` |
+| `CBS_Income_2022` | Household income per neighborhood 2022 (85318NED) | Housing | `housing.HousingAffordability` | CBS table `85318NED` |
+| `CBS_Income_2023` | Household income per neighborhood 2023 (85618NED) | Housing | `housing.HousingAffordability` | CBS table `85618NED` |
+| `CBS_Income_2024` | Household income per neighborhood 2024 (85984NED) | Housing | `housing.HousingAffordability` | CBS table `85984NED` |
+| `CBS_Income_Classes` | Household income by 10 % group, national (CBS 83739NED) | Housing | `housing.IncomeClassMean` | CBS table `83739NED` |
 | `CBS_OnePersonHouseholds` | One-person households 2014- (86291NED) | Housing | `housing.HouseholdSize` | CBS table `86291NED` |
 | `CBS_WOZ_2019` | WOZ value per neighborhood 2019 (84583NED) | Housing | `housing.WOZValue` | CBS table `84583NED` |
 | `CBS_WOZ_2020` | WOZ value per neighborhood 2020 (84799NED) | Housing | `housing.WOZValue` | CBS table `84799NED` |
@@ -195,6 +202,8 @@ Dutch national institute for public health and the environment. Open WFS data, n
 | Copernicus Data Space (openEO, catalogue) | ESA / Copernicus | https://openeo.dataspace.copernicus.eu, https://catalogue.dataspace.copernicus.eu/odata/v1/Products | importer (sentinel2_* entries) | Sentinel-2 L2A indices (NDVI, NDWI, moisture, albedo, true colour). |
 | CBS StatLine OData | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/, https://opendata.cbs.nl/ODataFeed/OData/ | importer (CBS_* entries) | Tables 86098NED, 86291NED, 85173NED and others. |
 | CBS Kerncijfers wijken en buurten 2019-2024 (WOZ value per buurt) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/{84583NED,84799NED,85039NED,85318NED,85618NED,85984NED}/TypedDataSet | importer/cbs_woz.py (CBS_WOZ_<year> entries) -> housing.WOZValue | Mean WOZ value of the dwellings (x 1 000 EUR) and the dwelling stock; no value below 20 dwellings. Column keys differ per table year. |
+| CBS Kerncijfers wijken en buurten 2019-2024 (household income per buurt) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/{84583NED,84799NED,85039NED,85318NED,85618NED,85984NED}/TypedDataSet | importer/cbs_income.py (CBS_Income_<year> entries) -> housing.HousingAffordability.medianIncome | Mean standardised disposable household income (x 1 000 EUR) and the shares of households in the national 40 % lowest and 20 % highest income; CBS has no median household income per buurt, and withholds small buurten. Column keys differ per table year. |
+| CBS StatLine 83739NED: Welvaart van huishoudens; kerncijfers (income by 10 % group) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/83739NED/TypedDataSet | importer/cbs_income_classes.py (CBS_Income_Classes) -> housing.IncomeClassMean; housing/calculations/households.py | National mean standardised disposable income of each decile of the households, yearly: the class means that spread a neighborhood's households around its mean. The CBS equivalence factors of the household stress are from CBS, Materiele welvaart in Nederland 2020, annex A (table A.1), https://longreads.cbs.nl/materiele-welvaart-in-nederland-2020/bijlagen. |
 | CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet | importer/cbs_woonlasten.py (CBS_Housing_Costs) -> housing.RentLevel, housing.TenureIncome; housing/calculations/tenure.py | Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there. |
 | Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398) | Pararius | https://flo.uri.sh/visualisation/30423398/embed | importer/pararius_rent.py (PARARIUS_RENT) -> housing.MarketRent; housing/calculations/tenure.py | Quarterly asking rent per m2 per month of 37 cities and the national mean, from Q1 2021. Commercial figures published by Pararius: keep the source label; the chart is read from the public embed page. |
 | CBS StatLine 85773ENG: existing own homes, price indices 2020=100 | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet | importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex | National annual price index of the selling prices, homes sold and average purchase price. |
@@ -243,4 +252,5 @@ Dutch national institute for public health and the environment. Open WFS data, n
 | DuBois & DuBois 1916 | DuBois, D., DuBois, E.F. (1916). A formula to estimate the approximate surface area if height and weight be known. *Archives of Internal Medicine* 17, 863-871. | urban_heat/calculations/person.py::body_surface_area |
 | NEH 630 | USDA NRCS, *National Engineering Handbook* Part 630 Hydrology (SCS curve number, hydrologic soil groups). | physicalEnv/calculations/soil.py |
 | Eurostat housing cost overburden | Eurostat, EU-SILC *housing cost overburden rate*: share of the population in households spending 40 % or more of disposable income on housing; with the common 30 % affordability rule of thumb it sets the moderate/high bands of the affordability stress level. The SES weight (10 % of the burden per SD of the CBS socio-economic status score) is a modelling assumption, not a cited coefficient. | housing/calculations/chain.py::BURDEN_MODERATE, BURDEN_HIGH, SES_WEIGHT |
+| Demographia Median Multiple | Demographia, *International Housing Affordability* (2023 edition): the Median Multiple (median house price / median household income) and its categories affordable <= 3.0, moderately unaffordable 3.1-4.0, seriously unaffordable 4.1-5.0, severely unaffordable >= 5.1. | housing/calculations/chain.py::price_to_income, PTI_BANDS |
 | Eurostat DEGURBA 2021 | Eurostat (2021). *Applying the Degree of Urbanisation: a methodological manual*. | builtup/calculations/degurba.py |
