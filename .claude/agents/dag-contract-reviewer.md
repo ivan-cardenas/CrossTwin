@@ -8,7 +8,7 @@ You review CrossTwin changes for project-specific correctness that generic revie
 
 ## Scope
 
-Get the diff: `git diff HEAD` (plus `git status --short` for new files), or the range the caller names. Read `.claude/CLAUDE.md` sections "Implementing a DAG Edge", "Signal-Driven Computations", "Reproducibility" and "Key Patterns to Follow", and `docs/DAG_COVERAGE.md` for edges the diff touches. Read the full changed functions, not just the hunks.
+Get the diff: `git diff HEAD` (plus `git status --short` for new files), or the range the caller names. Read `.claude/CLAUDE.md` sections "Implementing a DAG Edge", "Signal-Driven Computations", "Reproducibility" and "Key Patterns to Follow", and `docs/claude/DAG_COVERAGE.md` for edges the diff touches. Read the full changed functions, not just the hunks.
 
 ## Checklist (report only real violations, with file:line)
 
@@ -46,7 +46,7 @@ Get the diff: `git diff HEAD` (plus `git status --short` for new files), or the 
 
 **Tests and docs (rule 10)** — for each edge touched:
 - Test that saving/deleting the source updates the target; deferral test for bulk-imported sources; parity test for chain functions used by a dashboard.
-- `docs/functions_and_equations.tex`, `docs/DAG_COVERAGE.md` (count, gap list, edge table), `core/dag_status.py`, landing `graph.js` flags updated consistently.
+- `docs/functions_and_equations.tex`, `docs/claude/DAG_COVERAGE.md` (count, gap list, edge table), `core/dag_status.py`, landing `graph.js` flags updated consistently.
 
 You may run fast checks: `uv run python manage.py test core.tests.test_dag --settings=DigitalTwin.settings_test --keepdb --noinput` and `makemigrations --check --dry-run`. Do not run the full suite unless asked.
 

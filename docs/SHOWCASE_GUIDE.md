@@ -179,4 +179,4 @@ CrossTwin is open for you to use in your own coursework and thesis:
 - **Extend it:** implement a missing edge from the DAG — a new indicator, a new data source, a better equation. Every contribution comes with its source, a test and its equation in the docs, so your work is citable.
 - **Question it:** the most useful feedback is a number you think is wrong and why.
 
-Further reading in the repository: `docs/DAG_COVERAGE.md` (what is and is not modelled), `docs/MAP_EDITING.md`, `docs/THERMAL_COMFORT.md`, `docs/DEGREE_OF_URBANISATION.md`, `docs/DATA_SOURCES.md`.
+Further reading in the repository: `docs/claude/DAG_COVERAGE.md` (what is and is not modelled), `docs/MAP_EDITING.md`, `docs/THERMAL_COMFORT.md`, `docs/DEGREE_OF_URBANISATION.md`, `docs/DATA_SOURCES.md`.

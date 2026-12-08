@@ -14,7 +14,7 @@ The project focuses on **Dutch geospatial data** — the default CRS is EPSG:289
 | Area | File |
 |---|---|
 | A domain app's models (`administrative`, `physicalEnv`, `watersupply`, `urban_heat`, `housing`, `builtup`, `nature`) | [docs/claude/domain-apps.md](../docs/claude/domain-apps.md) |
-| Any DAG edge, `save()` equation, receiver or `chain.py` | [docs/claude/dag-contract.md](../docs/claude/dag-contract.md) (full contract) + [docs/DAG_COVERAGE.md](../docs/DAG_COVERAGE.md); `/dag-edge` skill |
+| Any DAG edge, `save()` equation, receiver or `chain.py` | [docs/claude/dag-contract.md](../docs/claude/dag-contract.md) (full contract) + [docs/claude/DAG_COVERAGE.md](../docs/claude/DAG_COVERAGE.md); `/dag-edge` skill |
 | Signals, cascades, bulk writes | [docs/claude/signals.md](../docs/claude/signals.md) |
 | Importer, external catalog, `BulkWriter` | [docs/claude/importer.md](../docs/claude/importer.md) |
 | Indicator cards, gauges, sliders, "On map" button (any new indicator) | [docs/claude/indicator-style-guide.md](../docs/claude/indicator-style-guide.md) |
@@ -60,7 +60,7 @@ uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noi
 
 - **Two servers**: Django project in `DigitalTwin/` (settings from `.env`); `tiler.py` is a separate FastAPI TiTiler app on port 8001, proxied via `TITILER_BASE_URL` (keep it on `127.0.0.1`, not `localhost`).
 - **Model registry** (`core/utils.py::build_model_registry()`): scans the allowed apps (`administrative`, `physicalEnv`, `urbanHeat`, `watersupply`, `weather`, `builtup`, `Energy`, `housing`, `nature`) into `MODEL_REGISTRY`, `VECTOR_REGISTRY` (GeometryField), `RASTER_REGISTRY` (RasterField), `WMS_REGISTRY`. These power the generic API, layer catalog and importer. A new domain app goes into `allowed_apps` in `core/utils.py` **and** `INSTALLED_APPS`.
-- **DPSIR DAG** (`core/DAG.dot`): calculations document the edges they implement (`# DAG edges: A -> B`, node names exactly as in `DAG.dot`). Check `docs/DAG_COVERAGE.md` before claiming an edge is (not) implemented, and update it with every edge change.
+- **DPSIR DAG** (`core/DAG.dot`): calculations document the edges they implement (`# DAG edges: A -> B`, node names exactly as in `DAG.dot`). Check `docs/claude/DAG_COVERAGE.md` before claiming an edge is (not) implemented, and update it with every edge change.
 - **Signals**: raster `post_save` auto-exports COGs; vector writes bump the GeoJSON cache version — code writing vector rows with `update()`/`bulk_create` must call `bump_layer_version()` itself. Wrap bulk writes in `importer/batching.py::deferred_cascades()`.
 
 ### DAG edge contract (summary — full rules in docs/claude/dag-contract.md)
@@ -74,7 +74,7 @@ uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noi
 7. Bulk writes stay O(parents): refresh helpers honour a thread-local deferral registered in `deferred_cascades()`.
 8. What-ifs never write: sliders call `chain.py` with overrides.
 9. Records with a `year` use that year's baseline population.
-10. Each edge gets tests + updates to `docs/functions_and_equations.tex` and `docs/DAG_COVERAGE.md`.
+10. Each edge gets tests + updates to `docs/functions_and_equations.tex` and `docs/claude/DAG_COVERAGE.md`.
 
 ### Indicator Pattern (watersupply, housing, urban_heat, builtup)
 

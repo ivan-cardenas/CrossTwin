@@ -10,7 +10,7 @@ When adding new calculations, trace the relevant DAG edges and document them in 
 
 #### DAG Edge Coverage Gaps
 
-The count of implemented / partial / gap edges and the verified gap list per app live in [`docs/DAG_COVERAGE.md`](../DAG_COVERAGE.md). Read it before claiming an edge is (not) implemented, and update it with every edge change. The `/dag-edge` skill walks through the whole contract.
+The count of implemented / partial / gap edges and the verified gap list per app live in [`docs/claude/DAG_COVERAGE.md`](DAG_COVERAGE.md). Read it before claiming an edge is (not) implemented, and update it with every edge change. The `/dag-edge` skill walks through the whole contract.
 
 ## Implementing a DAG edge (signal/receiver contract)
 
@@ -35,10 +35,10 @@ The count of implemented / partial / gap edges and the verified gap list per app
     - a test that saving (and deleting, if handled) the source updates the target;
     - a deferral test when the source is bulk-imported (count refreshes with `mock.patch.object(signals, '_resave', wraps=...)`).
 
-    Then update `docs/functions_and_equations.tex` (equation, source location, status), the coverage count, gap list and edge → function table in `docs/DAG_COVERAGE.md`. The `/dag-edge` skill is the checklist.
+    Then update `docs/functions_and_equations.tex` (equation, source location, status), the coverage count, gap list and edge → function table in `docs/claude/DAG_COVERAGE.md`. The `/dag-edge` skill is the checklist.
 
 Pure dashboard-only statistics that no other node consumes (e.g. infiltration for a rain event, street density) may stay in `calculations/indicators.py` without a receiver. They still document their `DAG edges:`, and they move to rules 1–3 as soon as a downstream node needs their value stored.
 
 #### Edge → function map (propagated edges)
 
-The table of every propagated edge (target computed in, triggered by which receiver) is in [`docs/DAG_COVERAGE.md`](../DAG_COVERAGE.md#edge--function-map-propagated-edges). Add a row there for each new edge.
+The table of every propagated edge (target computed in, triggered by which receiver) is in [`docs/claude/DAG_COVERAGE.md`](DAG_COVERAGE.md#edge--function-map-propagated-edges). Add a row there for each new edge.

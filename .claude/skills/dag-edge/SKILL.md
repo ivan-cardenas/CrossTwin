@@ -1,6 +1,6 @@
 ---
 name: dag-edge
-description: Implement, change or remove an edge of core/DAG.dot in CrossTwin (the DPSIR causal graph) following the signal/receiver contract — target save(), chain.py equation, receiver in signals.py, bulk deferral, tests, and every doc/status file that must follow (functions_and_equations.tex, docs/DAG_COVERAGE.md, core/dag_status.py, landing graph.js, dag_view.html). Use whenever a task makes a stored or dashboard value depend on another node, adds a receiver, or says an edge is now implemented/partial/removed.
+description: Implement, change or remove an edge of core/DAG.dot in CrossTwin (the DPSIR causal graph) following the signal/receiver contract — target save(), chain.py equation, receiver in signals.py, bulk deferral, tests, and every doc/status file that must follow (functions_and_equations.tex, docs/claude/DAG_COVERAGE.md, core/dag_status.py, landing graph.js, dag_view.html). Use whenever a task makes a stored or dashboard value depend on another node, adds a receiver, or says an edge is now implemented/partial/removed.
 argument-hint: "<Source> -> <Target>"
 ---
 
@@ -11,7 +11,7 @@ The full contract is "Implementing a DAG Edge" in `.claude/CLAUDE.md`; `watersup
 ## 0. Ground truth first
 
 - Find both nodes in `core/DAG.dot` (exact names; a lagged edge `[lag=1]` never gets a receiver, see `docs/DAG_REVISIONS.md`).
-- Read the edge's current status in `core/dag_status.py` and its entry in `docs/DAG_COVERAGE.md`. Do not claim it is a gap or implemented without reading the code that would implement it.
+- Read the edge's current status in `core/dag_status.py` and its entry in `docs/claude/DAG_COVERAGE.md`. Do not claim it is a gap or implemented without reading the code that would implement it.
 - Identify the source and target **models** and the apps they live in. If the target is not stored and nothing downstream reads it, it may stay a dashboard-only function in `calculations/indicators.py` (still document `DAG edges:`); skip to step 6.
 
 ## 1. Equation (rule 2)
@@ -56,9 +56,9 @@ The full contract is "Implementing a DAG Edge" in `.claude/CLAUDE.md`; `watersup
 ## 7. Docs and status (all must agree)
 
 1. `docs/functions_and_equations.tex`: equation, `<app>/calculations/<module>.py::function`, status.
-2. `docs/DAG_COVERAGE.md`: recount implemented / partial / gap (and %), add a dated note to the change list, remove the edge from the gap list of its app, add a row to the edge → function table.
+2. `docs/claude/DAG_COVERAGE.md`: recount implemented / partial / gap (and %), add a dated note to the change list, remove the edge from the gap list of its app, add a row to the edge → function table.
 3. `core/dag_status.py`: the edge's status.
-4. `core/static/js/landing/graph.js`: the `computed` flag if the edge is drawn there, and the "just over half" sentence in `mainMap/templates/mainMap/landing.html` if the share crosses a threshold.
+4. `core/static/js/landing/graph.js`: the `computed` flag if the edge is drawn there, and the "nearly two thirds" sentence in `mainMap/templates/mainMap/landing.html` if the share crosses a threshold.
 5. If you added/removed/renamed an edge in `core/DAG.dot`: argue it in `docs/DAG_REVISIONS.md`.
 6. Regenerate: `uv run python tools/dag_view.py`, then run `core.tests.test_dag` (checks `dag_status.py` against `DAG.dot` and the landing graph).
 7. If a new external source or cited rule was used: add it to `importer/external_catalog.py` or `core/data_sources.py` and run `uv run python tools/data_sources.py`.

@@ -1,6 +1,6 @@
 # TODO — Unimplemented DAG Edges
 
-The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 105 distinct edges (106 edge lines; `Total_Water_Prod -> OPEX` is listed twice; recount 2026-11-10, `core/test_dag.py::parse_dag`). **59 are backed by real derivation logic** (6 partial, 40 gaps) (count as in `CLAUDE.md` › DAG Edge Coverage Gaps) — a `save()` method or a `calculations.py` function that actually reads the source field, not just a docstring claiming the edge. The rest are either flat stored fields with no computation, or `calculations.py` functions whose docstring claims an edge the code doesn't implement.
+The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 108 distinct edges (109 edge lines; `Total_Water_Prod -> OPEX` is listed twice; recount 2026-12-08, `core/test_dag.py::parse_dag`). **69 are backed by real derivation logic** (15 partial, 22 gaps, 2 lagged) (count as in `docs/claude/DAG_COVERAGE.md`) — a `save()` method or a `calculations.py` function that actually reads the source field, not just a docstring claiming the edge. The rest are either flat stored fields with no computation, or `calculations.py` functions whose docstring claims an edge the code doesn't implement.
 
 This file tracks the gaps, grouped by app. When one is closed, move it to the "Done" note at the bottom (or delete the line) and add the `# DAG edges:` comment to the implementing function per the convention in `CLAUDE.md`.
 
@@ -205,3 +205,64 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 ## OTHERS
 
 - [ ] Add "Various Forest Assets Pack" (https://skfb.ly/pCEzX) by Dari is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). to reference in the map for 3D model
+## Missing edges (22 gaps)
+
+These come from core/dag_status.py, grouped by the sector of the edge's target.
+
+Water (10)
+- NumberUsers -> Water_Tariff_Afford
+- Total_Extraction -> Area_Drought
+- Water_Tariff_Afford -> CollectionRatio
+- User_Acceptance_WS -> CollectionRatio
+- CollectionRatio -> OPEX_Recovery
+- NRW -> OPEX_Recovery
+- WT_Efficiency -> WT_Cost
+- WT_Efficiency -> Samples_WQ
+- Samples_WQ -> User_Acceptance_WS
+
+(The ninth item is Total_Extraction -> Area_Drought; the tenth is User_Acceptance_WS -> CollectionRatio; both listed above.)
+
+Housing (7)
+- Housing_Demand -> Zoning_Status
+- Housing_Demand -> House_Price_Index
+- Housing_Supply -> Property
+- Zoning_Status -> Property
+- Zoning_Status -> New_Units
+- Property -> Affordability_Stress
+- Property -> Rent
+- Credit_Supply -> Mortgage
+
+Heat (2)
+- Total_Population -> Anthropogenic_Heat
+- Anthropogenic_Heat -> Meteorology
+
+Nature (2)
+- UTCI -> NBS
+- PET -> NBS
+
+Energy (1)
+- Energy_Cost -> Energy_Consumption
+
+### Partial edges (15)
+
+These have only part of their logic, for example only as a dashboard what-if:
+- Streets -> Buildings
+- CityArea -> Network
+- RS_Imagery -> LandCover
+- Green_Area -> Vegetation_Coverage
+- House_Price_Index -> Property
+- New_Units -> Housing_Supply
+- Property -> Mortgage
+- Central_Bank -> Mortgage
+- Water_Tariff_Afford -> Income_Expenses
+- Energy_Cost -> Income_Expenses
+- Mortgage -> Income_Expenses
+- Rent -> Income_Expenses
+- Income_Expenses -> Affordability_Stress
+- Mortgage -> Affordability_Stress
+- Total_Water_Prod -> Energy_Consumption
+
+### Lagged edges (2)
+
+- Property -> House_Price_Index
+- Network -> New_Units
