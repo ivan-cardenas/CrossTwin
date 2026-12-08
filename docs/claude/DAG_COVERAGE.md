@@ -1,6 +1,6 @@
 # DAG edge coverage
 
-Moved out of `.claude/CLAUDE.md` (2026-11-15) so it loads only when needed. Keep it current: the coverage count and gap list follow every edge change (rule 10 of the signal/receiver contract in CLAUDE.md), and the landing page's `graph.js` `computed` flags and "just over half" sentence must match it.
+Keep it current: the coverage count and gap list follow every edge change (rule 10 of the signal/receiver contract in CLAUDE.md), and the landing page's `graph.js` `computed` flags and "just over half" sentence must match it.
 
 ##### DAG Edge Coverage Gaps
 
