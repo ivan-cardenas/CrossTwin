@@ -862,6 +862,37 @@
 .summary-more:hover { color: var(--text-main); background: var(--bg-raised); }
 .side-panel[data-tab="summary"] .summary-more { display: flex; }
 
+/* Projects tab (housing/partials/projects_list.html): only the project list; elsewhere no list */
+.side-panel[data-tab="projects"] .lens-panel > :not(.projects-tab) { display: none; }
+#side-panel:not([data-tab="projects"]) .lens-panel .projects-tab { display: none; }
+.projects-head { display: flex; justify-content: space-between; align-items: baseline; margin: 4px 0 8px; }
+.projects-count { font-size: 11px; color: var(--text-secondary); }
+.projects-message { margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--border-ui); border-radius: 6px; font-size: 12px; }
+.projects-empty { font-size: 12px; color: var(--text-secondary); margin: 6px 0; }
+.projects-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.project-row { padding: 8px 10px; border: 1px solid var(--border-ui); border-radius: 6px; background: var(--bg-raised); }
+.project-name { font-weight: 600; font-size: 13px; color: var(--text-main); }
+.project-meta { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.project-desc { font-size: 12px; margin-top: 4px; color: var(--text-main); }
+.project-status { font-weight: 600; }
+.project-status.is-planned { color: #d9a441; }
+.project-status.is-completed { color: #22c55e; }
+.project-actions { display: flex; gap: 6px; margin-top: 8px; }
+.project-btn {
+    padding: 4px 10px; border: 1px solid var(--border-ui); border-radius: 6px; background: transparent;
+    color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.project-btn:hover { color: var(--text-main); background: var(--bg-raised); }
+.project-btn.is-primary { color: var(--text-main); border-color: var(--accent); }
+.project-btn.is-danger:hover { color: #ef4444; border-color: #ef4444; }
+.project-form { display: flex; flex-direction: column; gap: 6px; }
+.project-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-secondary); }
+.project-field input, .project-field select, .project-field textarea {
+    font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border-ui); border-radius: 4px;
+    background: var(--bg-panel, transparent); color: var(--text-main);
+}
+.project-errors { color: #ef4444; font-size: 11px; }
+
 /* Calculate tab: the lens's tools; their cards open in the panel's flow */
 .calc-intro { margin: 4px 0 10px; font-size: 12px; color: var(--text-secondary); }
 .calc-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

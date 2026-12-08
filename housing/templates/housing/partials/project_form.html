@@ -1,0 +1,25 @@
+{% load l10n %}
+{# Inline edit form of one housing project (housing/views.py::housing_project_edit); replaces its row. #}
+<li class="project-row is-editing" id="project-{{ project.pk|unlocalize }}">
+  <form class="project-form"
+        hx-post="{% url 'housing:housing_project_edit' level location project.pk %}"
+        hx-target="#housing-projects" hx-swap="outerHTML">
+    {% if form.non_field_errors %}<div class="project-errors">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}
+    <label class="project-field">
+      <span>{{ field.label }}</span>
+      {{ field }}
+      {% if field.errors %}<span class="project-errors">{{ field.errors|join:" " }}</span>{% endif %}
+    </label>
+    {% endfor %}
+    {% if project.generator_params %}
+    <p class="projects-empty">The outline and layout come from the neighbourhood generator: a changed name, completion year or status rebuilds or removes its streets and buildings.</p>
+    {% endif %}
+    <div class="project-actions">
+      <button type="submit" class="project-btn is-primary">Save</button>
+      <button type="button" class="project-btn"
+              hx-get="{% url 'housing:housing_projects' level location %}"
+              hx-target="#housing-projects" hx-swap="outerHTML">Cancel</button>
+    </div>
+  </form>
+</li>

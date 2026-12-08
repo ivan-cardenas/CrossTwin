@@ -67,6 +67,29 @@
     window.location.href = el.dataset.urlTemplate.replace('9999', String(year)) + (qs ? '?' + qs : '');
   }
 
+  // Projects tab: htmx 1.9 does not swap 4xx answers, but the project views answer a refused or invalid edit
+  // (403/404/400) with the list or form carrying the message: show it.
+  if (!window._housingProjectSwapAttached) {
+    window._housingProjectSwapAttached = true;
+    document.body.addEventListener('htmx:beforeSwap', function (evt) {
+      const status = evt.detail.xhr && evt.detail.xhr.status;
+      if (status >= 400 && status < 500 && evt.detail.target && evt.detail.target.closest('#housing-projects')) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+    // A saved or deleted project (HX-Trigger from housing/views.py): reload the map layers its generated
+    // layout lives in (the same as GeneratorTool.js after Store) and the DSM.
+    const PROJECT_LAYERS = ['housing.HousingProject', 'builtup.Building', 'builtup.Street', 'builtup.StreetCanyon',
+      'builtup.Property', 'physicalEnv.LandCoverVector'];
+    document.body.addEventListener('housing-project-changed', function () {
+      PROJECT_LAYERS.forEach(function (key) {
+        if (typeof loadedLayers !== 'undefined' && loadedLayers[key] && typeof reloadLayer === 'function') reloadLayer(key);
+      });
+      if (typeof refreshDsmAfterEdit === 'function') refreshDsmAfterEdit();
+    });
+  }
+
   if (!window._housingSliderListenersAttached) {
     document.body.addEventListener('input', function (evt) {
       const show = READOUTS[evt.target.id];

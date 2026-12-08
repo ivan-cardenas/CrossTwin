@@ -434,8 +434,12 @@
       {% info_help "housing.rental" %}
     </div>
     <div>
-      <div class="card-value">€ {{ indicators.avg_monthly_rent|default:"–" }}</div>
-      <div class="card-unit">avg monthly rent</div>
+      <div class="card-value">€ {% if indicators.avg_monthly_rent %}{{ indicators.avg_monthly_rent|floatformat:"0g" }}{% else %}–{% endif %}</div>
+      {% if indicators.market_rent_of_year %}
+      <div class="card-unit">monthly market rent, {{ indicators.year|unlocalize }}: € {{ indicators.rent_per_sqm }}/m² × {{ indicators.typical_dwelling_area }} m² typical dwelling (mean of the neighborhoods' median dwelling area)</div>
+      {% else %}
+      <div class="card-unit">monthly market rent, {{ indicators.year|unlocalize }}: {% if not indicators.rent_per_sqm %}no asking rent per m² for this city{% else %}no dwelling areas in this area{% endif %}</div>
+      {% endif %}
     </div>
     <div style="margin-top:auto; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35);">
       Price-to-rent ratio: {{ indicators.avg_price_to_rent_ratio|default:"–" }} · {{ indicators.total_rentals }} rentals

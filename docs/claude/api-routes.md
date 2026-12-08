@@ -33,6 +33,7 @@
 | `/weather/live/` | Map weather pill: current weather at `?lat=&lng=` (Open-Meteo, cached per ~2 km cell) |
 | `/watersupply/unserved/` | Homes no pipe reaches, as WGS84 GeoJSON points (`?bbox=`) |
 | `/housing/` | Housing indicators dashboard |
+| `/housing/projects/<level>/<location>/`, `…/<pk>/edit/` (GET form, POST save), `…/<pk>/delete/` (POST) | Projects tab of the housing panel: the unit's `HousingProject` rows (new areas) as an htmx partial; edit and delete are staff-only, journalled for the editor's Restore, and answer with the list plus `HX-Trigger: housing-project-changed` (map layers reload). A save or delete runs `housing/signals.py`, so a generated layout is rebuilt or removed |
 | `/housing/price-model/fit/`, `/housing/price-model/reprice/`, `/housing/price-model/refreeze/` | Modelled price (staff, POST): fit the hedonic model (per amenity category, PC6 postcode areas) on the newest WOZ year available, make it the active fit and reprice the dwellings; reprice with the active fit (e.g. after a new WOZ year). `refreeze` freezes the accessibility baselines of every PC6 area again (after the accessibility was recomputed with other settings; fit afterwards). New amenities are added with the card's *Add amenity* button, which uses the map editor (`/map/layers/builtup/Facility/features/new/`) |
 | `/builtup/` | Built-up fabric indicators dashboard |
 | `/builtup/degurba/info/`, `/builtup/degurba/calculate/` | Map Degree of Urbanisation card: stored grid status; rebuild for the current population year (POST, staff) |

@@ -436,7 +436,8 @@ document.addEventListener('climate-run-deleted', function (evt) {
 // A lens's indicator panel (#panel-body holding .lens-panel) gets three tabs:
 // Summary (headline cards), What-if (sliders + every card; Plan mode only,
 // Modes.js) and Calculate (the lens's tools, Config.js::LENSES[].tools, in
-// #panel-calculate). The
+// #panel-calculate), plus Projects for a panel holding a .projects-tab
+// (housing: the unit's new areas, edited and deleted in place). The
 // tab is kept while the panel re-renders (unit click, year) and reset to
 // Summary when another lens opens (Events.js). Any other content in the
 // side panel (Scenarios, Dashboard, an edit form) hides the tabs.
@@ -460,17 +461,21 @@ function syncPanelTabs() {
 
   const tools = lensToolIds();
   const lensPanel = !!body.querySelector('.lens-panel');
+  // Projects: lens panels that carry a project list (housing/partials/projects_list.html)
+  const hasProjects = !!body.querySelector('.lens-panel .projects-tab');
   // What-if is Plan mode only (Modes.js); Explore and Edit show the baseline
   const planning = (window.MAP_MODE || 'explore') === 'plan';
   let tab = lensPanel ? panelTab : null;
   if (tab === 'calculate' && !tools.length) tab = 'summary';
   if (tab === 'whatif' && !planning) tab = 'summary';
+  if (tab === 'projects' && !hasProjects) tab = 'summary';
 
   tabs.hidden = !lensPanel;
   tabs.querySelectorAll('.panel-tab').forEach(btn => {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     if (btn.dataset.tab === 'calculate') btn.hidden = !tools.length;
     if (btn.dataset.tab === 'whatif') btn.hidden = !planning;
+    if (btn.dataset.tab === 'projects') btn.hidden = !hasProjects;
   });
   if (tab) side.dataset.tab = tab; else delete side.dataset.tab;
   body.hidden = tab === 'calculate';

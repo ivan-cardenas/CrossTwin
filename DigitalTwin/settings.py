@@ -91,7 +91,8 @@ OVERPASS_URL = os.environ.get("OVERPASS_URL")
 OVERPASS_MIRRORS = [u.strip() for u in os.environ.get(
     "OVERPASS_MIRRORS",
     "https://overpass.private.coffee/api/interpreter,"
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter,"
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ).split(",") if u.strip()]
 
 # Google Earth Engine project used for `ee.Initialize(project=...)`.

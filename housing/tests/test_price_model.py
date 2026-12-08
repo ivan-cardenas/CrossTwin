@@ -82,6 +82,10 @@ class PriceEquationTests(SimpleTestCase):
 
         self.assertNotIn("woz", " ".join(inspect.signature(chain.modelled_price_per_sqm).parameters))
 
+    def test_the_socio_economic_status_is_a_control(self):
+        # kept (docs/notebooks/price_model_exploration.ipynb, section 12): dropping it moves its effect onto the amenity terms
+        self.assertIn("ses", price_model.CONTROLS)
+
     def test_a_control_the_dwelling_lacks_is_the_mean_of_the_fit(self):
         lacking = self.price(controls={"constructionYear": None, "ses": 0.5})
         at_mean = self.price(controls={"constructionYear": 1960.0, "ses": 0.5})

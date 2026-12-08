@@ -1,5 +1,13 @@
-from django.db.models import Sum, Avg, F, FloatField, ExpressionWrapper, Count, Q
+from django.db.models import Aggregate, Sum, Avg, F, FloatField, ExpressionWrapper, Count, Q
 from django.db.models.functions import Coalesce
+
+
+class Median(Aggregate):
+    """PostgreSQL median (continuous 50th percentile) of a numeric column."""
+    function = 'PERCENTILE_CONT'
+    name = 'median'
+    output_field = FloatField()
+    template = '%(function)s(0.5) WITHIN GROUP (ORDER BY %(expressions)s)'
 
 from ..models import (
     HousingSupplyDemand, HousingProject, CentralBankPolicy,
@@ -688,6 +696,14 @@ def calculate_property_indicators(adminBund):
         avg_area=Avg('livingArea'),
         total_count=Count('id'),
     )
+    # the median dwelling area of each neighborhood (one query): the typical dwelling of the Rental Market card. The area
+    # is the living area, else the BAG usable area (the PDOK import stores the BAG oppervlakte in grossArea).
+    neighborhood_median_areas = list(
+        ResidentialProperty.objects.filter(building__in=buildings)
+        .annotate(dwelling_area=Coalesce('livingArea', 'grossArea'))
+        .filter(dwelling_area__gte=chain.MIN_DWELLING_AREA_SQM)
+        .order_by().values('building__neighborhood')
+        .annotate(median=Median('dwelling_area')).values_list('median', flat=True))
 
     # Vacancy from buildings
     vacancy = buildings.aggregate(
@@ -705,6 +721,7 @@ def calculate_property_indicators(adminBund):
         'avg_listing_price': round(agg['avg_listing'], 2) if agg['avg_listing'] else None,
         'avg_price_sqm': round(agg['avg_price_sqm'], 2) if agg['avg_price_sqm'] else None,
         'avg_living_area': round(agg['avg_area'], 1) if agg['avg_area'] else None,
+        'neighborhood_median_areas': neighborhood_median_areas,
         'total_properties': agg['total_count'] or 0,
         'total_units': vacancy['total_units'] or 0,
         'vacant_buildings': vacancy['vacant_buildings'] or 0,

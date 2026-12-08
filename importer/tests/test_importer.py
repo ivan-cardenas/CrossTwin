@@ -340,12 +340,15 @@ class AdminBboxSourceCatalogTests(SimpleTestCase):
 class _FakeResponse:
     """Just enough of requests.Response for KNMIImporter."""
 
-    def __init__(self, status_code=200, json_data=None, content=b""):
+    def __init__(self, status_code=200, json_data=None, content=b"", text=None):
         self.status_code = status_code
         self._json = json_data
         self._content = content
+        self.text = text or ""
 
     def json(self):
+        if self._json is None and self.text:   # an HTML page, as requests' JSONDecodeError (a ValueError)
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
         return self._json
 
     def raise_for_status(self):
@@ -1042,6 +1045,33 @@ class OSMImportTests(TestCase):
         self.assertEqual(Facility.objects.count(), 1)
 
     @override_settings(OVERPASS_URL=None, OVERPASS_MIRRORS=["https://mirror.example/api/interpreter"])
+    def test_an_html_error_page_falls_back_to_the_next_instance(self):
+        # Overpass sends its errors as an HTML page with HTTP 200 (here: the instance's database is down)
+        from builtup.models import Facility
+        from importer.external_data import OSMImporter
+        page = ('<html><body><p><strong style="color:#FF0000">Error</strong>: runtime error: open64: 2 No such file or '
+                'directory /opt/osm/db//osm3s_osm_base Unix_Socket::7 </p></body></html>')
+        node = {"type": "node", "id": 1, "lat": 52.37, "lon": 4.90, "tags": {"amenity": "police"}}
+        with mock.patch("importer.external_data.requests.post", side_effect=[
+            _FakeResponse(text=page), _FakeResponse(json_data={"elements": [node]}),
+        ]):
+            result = OSMImporter.fetch(CATALOG_BY_KEY["osm_amenities"], AMS_BBOX)
+        self.assertEqual(result.records_created, 1, result.message)
+        self.assertEqual(Facility.objects.count(), 1)
+
+    @override_settings(OVERPASS_URL=None, OVERPASS_MIRRORS=["https://mirror.example/api/interpreter"])
+    @mock.patch("importer.external_data.OSMImporter.SPLIT_DEPTH", 0)
+    def test_html_error_pages_everywhere_are_reported_with_their_reason(self):
+        from importer.external_data import OSMImporter
+        page = '<p><strong>Error</strong>: runtime error: open64: 2 No such file or directory /opt/osm/db//osm3s_osm_base</p>'
+        with mock.patch("importer.external_data.requests.post", side_effect=[_FakeResponse(text=page), _FakeResponse(text=" ")]):
+            result = OSMImporter.fetch(CATALOG_BY_KEY["osm_amenities"], AMS_BBOX)
+        self.assertEqual(result.status, "error")
+        self.assertIn("runtime error: open64", result.message)
+        self.assertIn("No Overpass server could answer", result.message)
+        self.assertNotIn("Expecting value", result.message)
+
+    @override_settings(OVERPASS_URL=None, OVERPASS_MIRRORS=["https://mirror.example/api/interpreter"])
     @mock.patch("importer.external_data.OSMImporter.SPLIT_DEPTH", 0)  # this test is about the whole-area error
     def test_error_lists_every_failed_instance(self):
         import requests
@@ -1658,3 +1688,54 @@ class GenericImportAttributeTests(TestCase):
         self.assertEqual(rows["map__pumpflow_m3_s"].name, "unit__pumpflow_m3_s")
         self.assertIsNone(rows["map__stationName"])
         self.assertNotIn("unit__pumpflow_m3_s", rows)
+
+
+def _wfs_line(i):
+    """A BRT Hydrografie watercourse_linestring feature as PDOK's WFS returns it (EPSG:28992, lower-case widths)."""
+    x = 256000 + 10 * i
+    return {"type": "Feature", "id": f"watercourse_linestring.{i}",
+            "properties": {"localId": f"wc-{i}", "geographicalName": "", "persistence": "perennial",
+                           "lowerwidth": 0.5, "upperwidth": 3.0},
+            "geometry": {"type": "LineString", "coordinates": [[x, 471000.0], [x + 5, 471005.0]]}}
+
+
+class WFSPagingTests(TestCase):
+    """A short page is not the last one: PDOK caps a page below the requested count (960 on BRT Hydrografie)."""
+
+    def _fetch(self, pages):
+        from importer.external_data import PDOKImporter
+        replies = iter([_FakeResponse(json_data={"type": "FeatureCollection", "features": page}) for page in pages])
+        self.start_indexes = []
+
+        def get(url, params=None, **kwargs):
+            self.start_indexes.append(params["startIndex"])   # the importer reuses one params dict
+            return next(replies)
+
+        with mock.patch("importer.external_data.requests.get", side_effect=get) as mocked:
+            result = PDOKImporter.fetch_wfs(CATALOG_BY_KEY["pdok_waterwaysLN"], [6.89, 52.21, 6.90, 52.22])
+        return result, mocked
+
+    def test_short_pages_are_followed_until_an_empty_one(self):
+        from nature.models import WaterWaysLN
+        result, _ = self._fetch([[_wfs_line(i) for i in range(3)], [_wfs_line(i) for i in range(3, 5)], []])
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(WaterWaysLN.objects.count(), 5)
+        self.assertEqual(self.start_indexes, [0, 3, 5])
+        line = WaterWaysLN.objects.get(localId="wc-0")
+        self.assertEqual((line.lowerWidth, line.upperWidth, line.persistence, line.type), (0.5, 3.0, "perennial", "watercourse"))
+
+    def test_a_server_that_ignores_start_index_does_not_loop(self):
+        from nature.models import WaterWaysLN
+        page = [_wfs_line(i) for i in range(3)]
+        result, get = self._fetch([page, page])
+        self.assertEqual(result.status, "success", result.message)
+        self.assertEqual(WaterWaysLN.objects.count(), 3)
+        self.assertEqual(get.call_count, 2)
+
+
+class WaterCatalogTests(SimpleTestCase):
+    def test_each_water_layer_goes_to_its_own_model(self):
+        self.assertEqual(CATALOG_BY_KEY["pdok_water_bodies"]["target_model"], "nature.WaterBodies")
+        self.assertEqual(CATALOG_BY_KEY["pdok_waterwaysLN"]["target_model"], "nature.WaterWaysLN")
+        self.assertEqual(CATALOG_BY_KEY["pdok_waterwaysPG"]["target_model"], "nature.WaterWaysPG")
+        self.assertTrue(CATALOG_BY_KEY["pdok_waterwaysPG"]["layer"].endswith("watercourse_polygon"))

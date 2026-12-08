@@ -1,8 +1,10 @@
+import json
 import logging
 import math
 
 from django.shortcuts import render
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from administrative.admin_units import resolve_admin_unit, ADMIN_LEVELS
@@ -433,6 +435,12 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         household_stress = None
     # Price-to-income of the scenario year: the households' median multiple (prices follow the price index, incomes the
     # CBS history and its trend); the neighborhood records of that exact year only without households.
+    # Rental Market card: the monthly market rent of the scenario year = the city's asking rent per m2 of that year x
+    # the typical dwelling (mean of the neighborhoods' median dwelling areas); none without either (never the rentals).
+    rent_of_year = rent_at_year(data.get('rent_history'), year) or {}
+    typical_area = chain.typical_dwelling_area(prop.get('neighborhood_median_areas') or [])
+    market_rent_of_year = chain.unit_market_rent(rent_of_year.get('rent_per_sqm'), prop.get('neighborhood_median_areas') or [])
+    market_rent_of_year = round(market_rent_of_year) if market_rent_of_year else None
     year_incomes = (household_stress or {}).get('incomes') or {}
     price_multiple = year_incomes.get('price_to_income') or aff.get('avg_affordability_index')
     # the headline is price + interest over income (what a buyer repays at the slider's rate); the category stays
@@ -518,11 +526,13 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'mortgage_term': chain.MORTGAGE_DEFAULT_TERM_YEARS,
 
         # -- Rent --
-        'avg_monthly_rent': rent.get('avg_monthly_rent'),
+        **rent_of_year,
+        'avg_monthly_rent': market_rent_of_year,
+        'market_rent_of_year': bool(market_rent_of_year),
+        'typical_dwelling_area': round(typical_area, 1) if typical_area else None,
         'avg_annual_rent': rent.get('avg_annual_rent'),
         'avg_price_to_rent_ratio': rent.get('avg_price_to_rent_ratio'),
         'total_rentals': rent.get('total_rentals', 0),
-        **(rent_at_year(data.get('rent_history'), year) or {}),
         'rent_chart': rent_chart_geometry,
         'rent_chart_unit': rent_chart_unit,
 
@@ -700,6 +710,7 @@ def housing_indicators(request, level, location, year):
         'pop_scenario': pop_scenario,
         'pop_growth': pop_growth,
         'can_fit_price_model': request.user.is_staff,
+        **_projects_context(request, level, location),
     }
 
     if request.headers.get('HX-Request'):
@@ -899,3 +910,93 @@ def tenure_assign(request):
     if result['no_rent']:
         message += f" {result['no_rent']} rented dwellings have no CBS rent yet (import CBS_Housing_Costs)."
     return JsonResponse({**result, 'message': message})
+
+
+# -- housing projects tab (new areas) -----------------------------------------
+# The panel's Projects tab lists the HousingProject rows of the unit, with an
+# inline edit form and a delete button (staff). Saves and deletes run through
+# the model, so housing/signals.py rebuilds or removes a generated layout
+# (DAG edge New_Units -> Buildings), and are journalled for the editor's Restore.
+
+PROJECT_KEY = "housing.HousingProject"
+
+
+def _projects_context(request, level, location):
+    from administrative.admin_units import neighborhoods_within
+    from .models import HousingProject
+
+    unit = resolve_admin_unit(level, location)
+    projects = (HousingProject.objects.filter(neighborhood__in=neighborhoods_within(unit))
+                .select_related('neighborhood').order_by('year_expected_completion', 'project_name', 'pk')
+                if unit is not None else HousingProject.objects.none())
+    projects = list(projects)
+    for project in projects:
+        project.area_ha = (project.project_area or 0) / 10_000
+    return {'projects': projects, 'level': level, 'location': location,
+            'can_edit_projects': request.user.is_staff}
+
+
+def _projects_list(request, level, location, message=None, status=200, changed=None):
+    context = _projects_context(request, level, location)
+    context['projects_message'] = message
+    response = render(request, 'housing/partials/projects_list.html', context, status=status)
+    if changed is not None:
+        # housing_panel.js reloads the project and generated-layout layers shown on the map
+        response['HX-Trigger'] = json.dumps({'housing-project-changed': {'id': changed}})
+    return response
+
+
+def _project_or_none(pk):
+    from .models import HousingProject
+    return HousingProject.objects.filter(pk=pk).select_related('neighborhood').first()
+
+
+def housing_projects(request, level, location):
+    """The Projects tab's list of the unit's housing projects (partial)."""
+    return _projects_list(request, level, location)
+
+
+def housing_project_edit(request, level, location, pk):
+    """GET: the inline edit form of one project; POST (staff): save it and return the list."""
+    from core.editing import editor_change, journal
+    from .forms import HousingProjectForm
+    from .models import HousingProject
+
+    project = _project_or_none(pk)
+    if project is None:
+        return _projects_list(request, level, location, f"Housing project {pk} does not exist.", status=404)
+    if not request.user.is_staff:
+        return _projects_list(request, level, location, "Log in as a staff user to edit housing projects.", status=403)
+
+    form = HousingProjectForm(request.POST or None, instance=project)
+    if request.method == 'POST' and form.is_valid():
+        journal(PROJECT_KEY, HousingProject, project.pk)
+        project = form.save(commit=False)
+        project.last_updated = timezone.now()
+        with editor_change():
+            project.save()
+        error = getattr(project, '_layout_error', None)
+        message = (f"Saved, but its generated layout failed: {error}" if error
+                   else f"Saved “{project.project_name}”.")
+        return _projects_list(request, level, location, message, changed=project.pk)
+    return render(request, 'housing/partials/project_form.html',
+                  {'form': form, 'project': project, 'level': level, 'location': location},
+                  status=400 if request.method == 'POST' else 200)
+
+
+@require_POST
+def housing_project_delete(request, level, location, pk):
+    """Delete one project (staff); its generated streets, buildings and dwellings go with it (housing/signals.py)."""
+    from core.editing import editor_change, journal
+    from .models import HousingProject
+
+    if not request.user.is_staff:
+        return _projects_list(request, level, location, "Log in as a staff user to delete housing projects.", status=403)
+    project = _project_or_none(pk)
+    if project is None:
+        return _projects_list(request, level, location, f"Housing project {pk} does not exist.", status=404)
+    name = project.project_name
+    journal(PROJECT_KEY, HousingProject, project.pk)
+    with editor_change():
+        project.delete()
+    return _projects_list(request, level, location, f"Deleted “{name}”.", changed=pk)

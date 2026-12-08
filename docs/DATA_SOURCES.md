@@ -30,8 +30,8 @@ Dutch national geospatial data platform. Open data, no authentication required. 
 | `bgt_greenspace_park` | Green Space / Parks (BGT functioneelgebied) | Nature & Environment | `nature.GreenSpaces` | https://api.pdok.nl/lv/bgt/ogc/v1 (OGC API collection `functioneelgebied`) |
 | `pdok_natura2000` | Natura 2000 Areas | Nature & Environment | `nature.ProtectedArea` | https://service.pdok.nl/rvo/natura2000/wfs/v1_0 (`natura2000`) |
 | `pdok_water_bodies` | Water Bodies (Kadaster BRT Hydrografie) | Nature & Environment | `nature.WaterBodies` | https://service.pdok.nl/kadaster/brt-hydrografie/wfs/v1_0 (`brt-hydrografie:standingwater`) |
-| `pdok_waterwaysLN` | Watercourse Lines | Nature & Environment | `nature.WaterBodies` | https://service.pdok.nl/kadaster/brt-hydrografie/wfs/v1_0 (`brt-hydrografie:watercourse_linestring`) |
-| `pdok_waterwaysPG` | Watercourse Polygons | Nature & Environment | `nature.WaterBodies` | https://service.pdok.nl/kadaster/brt-hydrografie/wfs/v1_0 (`brt-hydrografie:watercourse_linestring`) |
+| `pdok_waterwaysLN` | Watercourse Lines | Nature & Environment | `nature.WaterWaysLN` | https://service.pdok.nl/kadaster/brt-hydrografie/wfs/v1_0 (`brt-hydrografie:watercourse_linestring`) |
+| `pdok_waterwaysPG` | Watercourse Polygons | Nature & Environment | `nature.WaterWaysPG` | https://service.pdok.nl/kadaster/brt-hydrografie/wfs/v1_0 (`brt-hydrografie:watercourse_polygon`) |
 
 ### Census Bureau of Statistics
 

@@ -60,7 +60,7 @@ MIN_CONTROL_COVERAGE = 0.8           # a control present in less of the areas is
 MIN_TERM_SD = 1.0                    # a term whose dwelling-weighted standard deviation is under this many score points (0-100) is too constant to estimate
 MIN_TERM_PRESENCE = 0.02             # ... or that is above zero in under this share of the areas (the amenity is out of reach nearly everywhere)
 REDUNDANT_CORR = 0.90                # two terms correlated at least this much (|r|, dwelling-weighted) are one measurement: the weaker one is dropped
-VIF_MAX = 5.0                        # variance inflation factor above which a term is dropped (strict rule of thumb, Kutner et al. 2005; 10 kept offsetting walk/bike pairs)
+VIF_MAX = 10.0                        # variance inflation factor above which a term is dropped (strict rule of thumb, Kutner et al. 2005; 10 kept offsetting walk/bike pairs)
 INFLUENCE_P = 0.10                   # a term that is not significant at this level (clustered errors) has no detectable influence
 MIN_EFFECT_PER_SD = 0.005            # a term that moves the price by less than this (log points, about 0.5 %) per standard deviation of the term is negligible even if significant
 MIN_AREA_COVERAGE = 0.8              # an area is fitted only when the dwellings its mean area is taken over are at least this share of the CBS dwelling stock
@@ -71,7 +71,8 @@ ENERGY_ORDINAL = {"G": 1, "F": 2, "E": 3, "D": 4, "C": 5, "B": 6, "A": 7, "A+": 
 # youngest), the dwelling's area as the mean of the dwellings of the area (m2), and the variability of the landscape as the standard
 # deviation of the digital surface model inside the area (m, zonal.py). Distance to the municipal centre and household size were
 # screened out (docs/notebooks/price_model_exploration.ipynb): the first is explained by the amenity terms (VIF 2.2, p = 0.3), the second
-# adds nothing once the area is in.
+# adds nothing once the area is in. SES stays: it is significant once the DSM variability is in (p ~ 0.01) and dropping it costs about
+# 5 AIC points (section 12); leaving it out would move its effect onto the amenity terms.
 CONTROLS = (*chain.AGE_BAND_CONTROLS, "apartmentShare", "rentalShare", "energyLabel", "ses", chain.DWELLING_AREA, chain.DSM_SD)
 
 MORAN_PERMUTATIONS = 999

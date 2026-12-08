@@ -1246,15 +1246,16 @@ class PDOKImporter:
             if "cql_filter" in dataset.get("params", {}):
                 params["cql_filter"] = dataset["params"]["cql_filter"]
 
-            # PDOK's GeoServer instances silently cap a single GetFeature response
-            # at 1000 features regardless of the requested count, so anything past
-            # that would otherwise be dropped with no error. Page through the full
-            # result set with startIndex, stopping once a page comes back short
-            # (the reliable "last page" signal — numberMatched/numberReturned
-            # aren't consistently present across PDOK layers).
+            # PDOK's servers silently cap a single GetFeature response below the
+            # requested count (1000 on GeoServer, 960 on the BRT Hydrografie
+            # service), so a short page is NOT the last one: page through the
+            # result set with startIndex until a page comes back empty
+            # (numberMatched/numberReturned aren't consistently present in
+            # PDOK's JSON output).
             page_size = min(max_features, 1000)
             all_features = []
             start_index = 0
+            first_ids = set()
             max_pages = 100  # safety cap against a server that ignores startIndex
             logger.info(f"Fetching WFS: {url} layer={layer}")
             say("wfs", f"Fetching WFS: {url} layer={layer}")
@@ -1265,9 +1266,15 @@ class PDOKImporter:
                 response.raise_for_status()
                 geojson = response.json()
                 features = geojson.get("features", [])
+                if not features:
+                    break
+                # a server that ignores startIndex returns the first page again
+                first_id = features[0].get("id")
+                if first_id is not None and first_id in first_ids:
+                    break
+                first_ids.add(first_id)
                 all_features.extend(features)
-
-                if len(features) < page_size or len(all_features) >= max_features:
+                if len(all_features) >= max_features:
                     break
                 start_index += len(features)
             else:
@@ -2907,11 +2914,26 @@ class OSMImporter:
         return list(dict.fromkeys(urls))
 
     @staticmethod
+    def _html_error(text: str) -> str:
+        """
+        The reason in an Overpass answer that is not JSON: the "Error: ..." line of its HTML page (e.g. "runtime
+        error: open64 ... osm3s_osm_base" when the instance's database is down), else a short description.
+        """
+        import html
+        import re
+        plain = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+        match = re.search(r"Error\s*:\s*(.+?)(?:\n|$)", plain)
+        if match:
+            return " ".join(match.group(1).split())[:200]
+        return "answer was not JSON" if plain.strip() else "empty answer"
+
+    @staticmethod
     def _post(query: str, dataset: Dict):
         """
-        POST the query to each Overpass instance in turn until one answers.
-        Returns the response, or an ImportResult error when every instance
-        failed with a transient status or could not be reached.
+        POST the query to each Overpass instance in turn until one answers with JSON.
+        Returns the parsed JSON body, or an ImportResult error when every instance
+        failed with a transient status, could not be reached or answered with an
+        HTML error page (Overpass sends its errors as HTML with HTTP 200).
         """
         failures = []
         too_big = False
@@ -2942,7 +2964,14 @@ class OSMImporter:
                     say("osm", f"Overpass {url} answered HTTP {response.status_code}, trying the next instance")
                     continue
                 response.raise_for_status()
-                return response
+                try:
+                    return response.json()
+                except ValueError:
+                    reason = OSMImporter._html_error(getattr(response, "text", ""))
+                    failures.append(f"{url}: {reason}")
+                    too_big = too_big or "timed out" in reason or "out of memory" in reason
+                    say("osm", f"Overpass {url} answered with an error page ({reason}), trying the next instance")
+                    continue
         result = ImportResult(
             "error",
             "No Overpass server could answer (" + "; ".join(failures) + "). "
@@ -2965,10 +2994,9 @@ class OSMImporter:
     @staticmethod
     def _run(dataset: Dict, bbox: list, as_points: bool):
         """(elements, None), or (None, ImportResult error) when the area could not be fetched whole."""
-        response = OSMImporter._post(OSMImporter.build_query(dataset, bbox, as_points), dataset)
-        if isinstance(response, ImportResult):
-            return None, response
-        body = response.json()
+        body = OSMImporter._post(OSMImporter.build_query(dataset, bbox, as_points), dataset)
+        if isinstance(body, ImportResult):
+            return None, body
         # Overpass reports a timeout or memory limit with HTTP 200 and a
         # "remark", returning whatever it had collected so far.
         remark = body.get("remark") or ""

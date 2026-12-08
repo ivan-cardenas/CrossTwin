@@ -213,6 +213,13 @@ class HouseholdStressEquationTests(SimpleTestCase):
         self.assertAlmostEqual(chain.purchase_cost_factor(4.0, ltv=0.9), 0.1 + 0.9 * 1.718695, places=5)
         self.assertIsNone(chain.purchase_cost_factor(None))
 
+    def test_the_market_rent_of_the_year_is_rent_per_sqm_times_the_typical_dwelling(self):
+        # medians 60, 80 and 100 m2: typical dwelling 80 m2; 25 EUR/m2 -> 2 000 EUR a month
+        self.assertEqual(chain.typical_dwelling_area([60.0, 80.0, 100.0, None]), 80.0)
+        self.assertEqual(chain.unit_market_rent(25.0, [60.0, 80.0, 100.0]), 2_000.0)
+        self.assertIsNone(chain.unit_market_rent(None, [80.0]))
+        self.assertIsNone(chain.unit_market_rent(25.0, []))
+
     def test_cost_to_income_is_the_price_multiple_plus_interest(self):
         self.assertAlmostEqual(chain.cost_to_income(8.0, 4.0), 8.0 * 1.718695, places=4)
         self.assertIsNone(chain.cost_to_income(None, 4.0))
@@ -361,6 +368,10 @@ class HouseholdDashboardTests(TestCase):
         now, later = self._indicators(year=2024)["household_stress"], self._indicators(year=2040)["household_stress"]
         self.assertFalse(now["projected"])
         self.assertTrue(later["projected"])
+
+    def test_the_market_rent_uses_the_bag_area_without_a_living_area(self):
+        # the dwellings carry only grossArea (90 m2, as the PDOK import stores it): the typical dwelling is 90 m2
+        self.assertEqual(self._indicators(year=2024)["typical_dwelling_area"], 90.0)
 
     def test_price_to_income_follows_the_year_beyond_the_records(self):
         now, later = self._indicators(year=2024), self._indicators(year=2040)

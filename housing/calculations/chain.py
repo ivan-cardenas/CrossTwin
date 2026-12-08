@@ -1460,6 +1460,26 @@ def market_rent(rent_per_sqm, area_sqm):
     return rent_per_sqm * area_sqm
 
 
+def typical_dwelling_area(neighborhood_medians):
+    """
+    The unit's typical dwelling, m2: the mean over its neighborhoods of each neighborhood's median living area (so a
+    neighborhood counts once, whatever its size, and a few very large dwellings do not move it). None without any.
+    """
+    values = [m for m in neighborhood_medians if m and m > 0]
+    return sum(values) / len(values) if values else None
+
+
+def unit_market_rent(rent_per_sqm_of_year, neighborhood_medians):
+    """
+    Monthly market rent of the unit's typical dwelling in the scenario year, EUR: the city's asking rent per m2 of that
+    year (rent_at_year: the newest Pararius quarter moved with the rent index) x typical_dwelling_area.
+    None without either.
+
+    DAG edge: Property -> Rent
+    """
+    return market_rent(rent_per_sqm_of_year, typical_dwelling_area(neighborhood_medians))
+
+
 RENT_BASE_YEAR = 2021       # first year of the Pararius series: the base year (= 100) of the rent index
 RENT_CURVE_METHOD = ("city asking rent per m2 (annual mean of the quarters) rebased to 2021 = 100, carried on with the "
                      "national Pararius series, whose growth fades from the last-years trend to the series average, to 2100 (v1)")

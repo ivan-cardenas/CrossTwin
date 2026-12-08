@@ -1,0 +1,50 @@
+{% load humanize l10n %}
+{# Projects tab of the housing panel (housing/views.py::housing_projects): the unit's housing projects, #}
+{# with Edit / Delete for staff. Swapped as a whole after every save or delete. #}
+<div id="housing-projects" class="projects-tab"
+     hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+     data-list-url="{% url 'housing:housing_projects' level location %}">
+  <div class="projects-head">
+    <span class="card-label">Housing projects</span>
+    <span class="projects-count">{{ projects|length }} in {{ location }}</span>
+  </div>
+  {% if projects_message %}<div class="projects-message" role="status">{{ projects_message }}</div>{% endif %}
+  {% if projects %}
+  <ul class="projects-list">
+    {% for p in projects %}
+    <li class="project-row" id="project-{{ p.pk|unlocalize }}">
+      <div class="project-main">
+        <div class="project-name">{{ p.project_name }}</div>
+        <div class="project-meta">
+          <span class="project-status is-{{ p.status }}">{{ p.get_status_display }}</span>
+          · {{ p.project_units|intcomma }} units
+          · completion {{ p.year_expected_completion|unlocalize }}
+          · {{ p.area_ha|floatformat:1 }} ha
+          {% if p.generator_params %}· <span title="Layout from the neighbourhood generator">generated layout</span>{% endif %}
+        </div>
+        <div class="project-meta">{{ p.neighborhood }}</div>
+        {% if p.project_description %}<div class="project-desc">{{ p.project_description }}</div>{% endif %}
+      </div>
+      {% if can_edit_projects %}
+      <div class="project-actions">
+        <button type="button" class="project-btn"
+                hx-get="{% url 'housing:housing_project_edit' level location p.pk %}"
+                hx-target="#project-{{ p.pk|unlocalize }}" hx-swap="outerHTML"
+                title="Edit this project"><span class="bi bi-pencil" aria-hidden="true"></span> Edit</button>
+        <button type="button" class="project-btn is-danger"
+                hx-post="{% url 'housing:housing_project_delete' level location p.pk %}"
+                hx-target="#housing-projects" hx-swap="outerHTML"
+                hx-confirm="Delete “{{ p.project_name }}”?{% if p.generator_params and p.status == 'completed' %} Its generated streets, buildings and dwellings are deleted too.{% endif %}"
+                title="Delete this project"><span class="bi bi-trash" aria-hidden="true"></span> Delete</button>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="projects-empty">No housing projects in {{ location }} yet. Draw one with the neighbourhood generator, or import them in Retrieve Data.</p>
+  {% endif %}
+  {% if not can_edit_projects and projects %}
+  <p class="projects-empty">Log in as a staff user to edit or delete projects.</p>
+  {% endif %}
+</div>
