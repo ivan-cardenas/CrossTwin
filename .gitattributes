@@ -1,0 +1,23 @@
+# Line endings: LF in the repository and in the working tree on every platform, so a script or editor on
+# Windows cannot flip a whole file to CRLF (see "Line endings" in .claude/CLAUDE.md). Git decides per file
+# whether it is text; the binaries below are declared so they are never touched.
+* text=auto eol=lf
+
+# Windows batch files need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaries
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.gif binary
+*.pdf binary
+*.tif binary
+*.tiff binary
+*.glb binary
+*.zip binary
+*.gz binary
+*.whl binary
+*.sqlite3 binary
