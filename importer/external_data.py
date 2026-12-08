@@ -986,6 +986,7 @@ def _fill_building_heights(features, unique_wfs_prop, notes):
     from core.cache import bump_layer_version
     from physicalEnv.calculations.building_heights import fill_from_dsm
     from physicalEnv.models import DigitalSurfaceModel
+    from physicalEnv.signals import forget_deferred_building_heights
 
     ids = []
     for feat in features:
@@ -995,6 +996,8 @@ def _fill_building_heights(features, unique_wfs_prop, notes):
             continue
     if not ids:
         return
+    # measured here, with a note for the result; the deferral need not measure them again
+    forget_deferred_building_heights(ids)
     if not DigitalSurfaceModel.objects.exists():
         notes.append("no Digital Surface Model stored, so buildings were imported without heights. "
                      "importing the DSM (AHN4) will measure them")

@@ -19,7 +19,7 @@ from django.db import models, transaction
 
 from administrative.signals import deferred_population_cascade
 from core.cache import bump_layer_version
-from physicalEnv.signals import deferred_urban_area, schedule_urban_area_recompute
+from physicalEnv.signals import deferred_building_heights, deferred_urban_area, schedule_urban_area_recompute
 from watersupply.signals import deferred_water_refresh, refresh_freshwater
 from housing.signals import deferred_housing_refresh
 from builtup.signals import (
@@ -121,6 +121,10 @@ def deferred_cascades():
         stack.enter_context(deferred_housing_refresh())
         stack.enter_context(deferred_population_cascade())
         stack.enter_context(deferred_urban_area())
+        # Buildings saved without a height are measured from the DSM once, when
+        # the block ends; entered last, it exits first, before the canyon refresh
+        # that reads the heights.
+        stack.enter_context(deferred_building_heights())
         yield
 
 
