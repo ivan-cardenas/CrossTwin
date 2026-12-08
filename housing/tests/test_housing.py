@@ -220,6 +220,110 @@ class ResidentsTests(TestCase):
         self.assertIsNone(prop.residents)
 
 
+class NeighborhoodResidentsTests(TestCase):
+    """DAG edge: Household_Size -> Property, per neighborhood (CBS Wijken en Buurten mean household size)."""
+
+    def setUp(self):
+        self.hood = make_neighborhood()
+        self.city = self.hood.district.city
+        Building.objects.create(id=1, buildingType="residential", geom=make_polygon(257000.0, 470000.0, 20))
+        HouseholdSize.objects.create(city=self.city, year=2025, population=100_000, households=50_000)   # city 2.0
+        self.dwellings = [Property.objects.create(name="p", grossArea=80, usageFunction=["Residential function"],
+                                                  geom=Point(257000.0 + i, 470000.0, srid=settings.COORDINATE_SYSTEM))
+                          for i in range(3)]
+
+    def _residents(self):
+        return {Property.objects.get(pk=d.pk).residents for d in self.dwellings}
+
+    def test_saving_the_neighborhood_size_updates_its_dwellings(self):
+        self.assertEqual(self._residents(), {2.0})              # no buurt size yet: the city's
+        self.hood.avgHouseholdSize = 2.4
+        self.hood.save()
+        self.assertEqual(self._residents(), {2.4})
+        self.hood.avgHouseholdSize = None
+        self.hood.save()
+        self.assertEqual(self._residents(), {2.0})
+
+    def test_a_new_dwelling_gets_its_neighborhood_size(self):
+        self.hood.avgHouseholdSize = 2.4
+        self.hood.save()
+        prop = Property.objects.create(name="p", grossArea=80, usageFunction=["Residential function"],
+                                       geom=Point(257010.0, 470000.0, srid=settings.COORDINATE_SYSTEM))
+        prop.refresh_from_db()
+        self.assertEqual(prop.residents, 2.4)
+
+    def test_a_new_city_size_keeps_the_neighborhood_size(self):
+        self.hood.avgHouseholdSize = 2.4
+        self.hood.save()
+        HouseholdSize.objects.create(city=self.city, year=2026, population=100_000, households=40_000)
+        self.assertEqual(self._residents(), {2.4})
+
+    def test_deferred_neighborhood_saves_refresh_the_city_once(self):
+        with mock.patch.object(signals, '_set_city_residents', wraps=signals._set_city_residents) as refresh:
+            with signals.deferred_housing_refresh():
+                for size in (2.3, 2.4, 2.5):
+                    self.hood.avgHouseholdSize = size
+                    self.hood.save()
+                self.assertEqual(self._residents(), {2.0})      # postponed
+            self.assertEqual(refresh.call_count, 1)
+        self.assertEqual(self._residents(), {2.5})
+
+    def test_dashboard_year_keeps_the_neighborhood_pattern(self):
+        from housing.calculations.indicators import calculate_dwellings
+        self.hood.avgHouseholdSize = 2.4
+        self.hood.save()
+        HouseholdSize.objects.create(city=self.city, year=2020, population=100_000, households=40_000)   # 2.5
+        self.assertEqual(calculate_dwellings(self.city)['estimated_residents'], 7)          # 3 x 2.4
+        self.assertEqual(calculate_dwellings(self.city, 2025)['estimated_residents'], 7)    # parity with stored
+        self.assertEqual(calculate_dwellings(self.city, 2020)['estimated_residents'], 9)    # 7.2 x 2.5 / 2.0
+
+
+class NeighborhoodHouseholdSizeCardTests(TestCase):
+    """The housing panel's persons per home below the city: the neighborhoods' CBS sizes, weighted by households."""
+
+    def setUp(self):
+        self.hood = make_neighborhood()
+        self.city = self.hood.district.city
+        HouseholdSize.objects.create(city=self.city, year=2025, population=100_000, households=50_000)   # city 2.0
+
+    def test_a_neighborhood_uses_its_own_size_and_the_city_without_one(self):
+        from housing.calculations.indicators import calculate_household_size
+        self.assertEqual(calculate_household_size(self.hood, 2025)['average_size'], 2.0)
+        self.hood.households, self.hood.avgHouseholdSize, self.hood.onePersonHouseholds_pct = 1000, 2.4, 40.0
+        self.hood.save()
+        size = calculate_household_size(self.hood, 2025)
+        self.assertEqual((size['average_size'], size['households'], size['population']), (2.4, 1000, 2400))
+        self.assertEqual(size['one_person_households'], 400)
+        self.assertAlmostEqual(size['multi_person_size'], (2400 - 400) / 600)
+        self.assertEqual(calculate_household_size(self.hood.district, 2025)['average_size'], 2.4)
+        self.assertEqual(calculate_household_size(self.city, 2025)['average_size'], 2.0)    # the city keeps CBS
+
+    def test_the_size_follows_the_city_trend_in_other_years(self):
+        from housing.calculations.indicators import calculate_household_size
+        self.hood.households, self.hood.avgHouseholdSize = 1000, 2.4
+        self.hood.save()
+        HouseholdSize.objects.create(city=self.city, year=2020, population=100_000, households=40_000)   # 2.5
+        self.assertEqual(calculate_household_size(self.hood, 2020)['average_size'], 3.0)   # 2.4 x 2.5 / 2.0
+
+    def test_area_size_is_household_weighted(self):
+        self.assertEqual(chain.area_household_size([(100, 2.0, 50.0), (300, 3.0, 10.0), (None, 9.0, None)]),
+                         (2.75, 400, 1100.0, 80.0))
+        self.assertIsNone(chain.area_household_size([(0, 2.0, None)]))
+        self.assertIsNone(chain.area_household_size([(100, 2.0, None)])[3])
+
+
+class NeighborhoodSizeEquationTests(TestCase):
+    def test_pinned_values(self):
+        self.assertEqual(chain.dwelling_residents(2.4, 2.0), 2.4)
+        self.assertEqual(chain.dwelling_residents(None, 2.0), 2.0)
+        self.assertEqual(chain.dwelling_residents(0, None), None)
+        self.assertAlmostEqual(chain.multi_person_size_from_mean(2.2, 40.0), 3.0)
+        self.assertIsNone(chain.multi_person_size_from_mean(1.0, 100.0))
+        self.assertIsNone(chain.multi_person_size_from_mean(None, 40.0))
+        self.assertAlmostEqual(chain.residents_for_year(8.0, 2.5, 2.0), 10.0)
+        self.assertEqual(chain.residents_for_year(8.0, None, 2.0), 8.0)
+
+
 class DeferralTests(TestCase):
     """Bulk imports refresh a city once (housing.signals.deferred_housing_refresh)."""
 

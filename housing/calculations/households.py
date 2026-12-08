@@ -3,7 +3,8 @@ Households of the dwellings and the inputs of their affordability stress (databa
 housing/calculations/chain.py: draw_households, income_trend, household_distribution).
 
 `assign_households` gives each dwelling (a Property with the BAG residential function) a household: one adult alone, or a
-couple with children, a seeded draw from the neighborhood's CBS share of one-person households, and an income class (the
+couple with children, a seeded draw from the neighborhood's CBS share of one-person households (the children so that the
+multi-person households have the size implied by the neighborhood's CBS mean household size, else the municipality's), and an income class (the
 national low 40 % / middle 40 % / top 20 %, a seeded draw from the neighborhood's CBS shares) that spreads the incomes
 around the neighborhood's mean (housing.Household). The
 stress itself is not stored: it follows from the household, its tenure (a Rentals row = rented), its dwelling's rent or
@@ -56,7 +57,9 @@ def assign_households(city_id=None, seed=chain.HOUSEHOLD_SEED):
     """
     Draw the household of every dwelling and store it as housing.Household; `city_id` limits the run to one municipality.
 
-    A neighborhood without its own CBS share of one-person households uses its municipality's. Returns {"dwellings",
+    A neighborhood without its own CBS share of one-person households uses its municipality's share and multi-person size;
+    one with its share and mean household size (Wijken en Buurten) draws its children from its own multi-person size
+    (chain.multi_person_size_from_mean). Returns {"dwellings",
     "households", "alone", "couples", "children", "classed", "no_share", "seed"}: dwellings considered, rows written,
     one-person and multi-person households, the children drawn, households given an income class (their neighborhood
     has the CBS income shares: import CBS_Income_<year> first), dwellings whose neighborhood and municipality have no share
@@ -75,23 +78,26 @@ def assign_households(city_id=None, seed=chain.HOUSEHOLD_SEED):
     for pk, hood, city in rows:
         by_hood[hood].append(pk)
         city_of[hood] = city
-    own_share = dict(Neighborhood.objects.filter(pk__in=by_hood, onePersonHouseholds_pct__isnull=False)
-                     .values_list("pk", "onePersonHouseholds_pct"))
+    own = {pk: (share, size) for pk, share, size in
+           Neighborhood.objects.filter(pk__in=by_hood, onePersonHouseholds_pct__isnull=False)
+           .values_list("pk", "onePersonHouseholds_pct", "avgHouseholdSize")}
     city_figures = _city_household_figures({c for c in city_of.values() if c})
     class_shares = latest_class_shares(by_hood)
 
     now = timezone.now()
     new, alone, couples, children, classed, no_share = [], 0, 0, 0, 0, 0
     for hood, pks in by_hood.items():
-        city_share, multi_size = city_figures.get(city_of[hood], (None, None))
-        share = own_share.get(hood, city_share)
+        city_share, city_multi = city_figures.get(city_of[hood], (None, None))
+        share, size = own.get(hood, (city_share, None))
+        hood_multi = chain.multi_person_size_from_mean(size, share) if hood in own else None
+        multi_size = hood_multi or city_multi
         drawn = chain.draw_households(pks, share, multi_size, seed, hood)
         if drawn is None:
             no_share += len(pks)
             continue
-        source = "CBS neighborhood share" if hood in own_share else "CBS municipality share"
-        method = (f"{chain.HOUSEHOLD_METHOD}; {source} {share:.1f} %, multi-person size "
-                  f"{multi_size if multi_size is None else round(multi_size, 2)}; seed {seed}")[:255]
+        method = (f"{chain.HOUSEHOLD_METHOD}; alone {share:.1f} % ({'buurt' if hood in own else 'municipality'}), "
+                  f"multi-person size {'-' if multi_size is None else round(multi_size, 2)} "
+                  f"({'buurt' if hood_multi else 'municipality'}); seed {seed}")[:255]
         classes = chain.draw_income_classes(pks, class_shares.get(hood), seed, hood)
         if classes:
             method = f"{method[:200]}; income class from the CBS low-40 %/top-20 % shares"[:255]

@@ -8,7 +8,7 @@ from ..models import (
     NeighborhoodSocialProfile, WOZValue, MortgageRate, MarketRent,
 )
 from administrative.admin_units import cities_within, city_of, neighborhoods_within, province_of
-from administrative.models import City, Province
+from administrative.models import City, District, Neighborhood, Province
 from builtup.models import Property, ZoningArea, Building
 from physicalEnv.hilucs import hilucs_q
 from . import affordability, chain, property_price
@@ -97,8 +97,19 @@ def calculate_household_size(adminBund, year):
     the sum of their households, so a big city weighs more than a small one.
     `year` of the result is the oldest year used; None values when no city has data.
 
-    DAG edges:  Total_Population -> Household_Size
+    Below the municipality (a district or neighborhood) the value is that of its
+    neighborhoods' CBS Wijken en Buurten mean household sizes, weighted by their
+    households (chain.area_household_size), times the city's change of average
+    size from its latest year to `year` (chain.residents_for_year), the same size
+    its dwellings hold (Property.residents); the city's figure where no
+    neighborhood has one.
+
+    DAG edges:  Total_Population -> Household_Size, Household_Size -> Property
     """
+    if isinstance(adminBund, (District, Neighborhood)):
+        local = _neighborhood_household_size(adminBund, year)
+        if local:
+            return local
     records = [r for r in (HouseholdSize.for_year(c, year) for c in cities_within(adminBund))
                if r and r.population and r.households]
     population = sum(r.population for r in records)
@@ -117,6 +128,34 @@ def calculate_household_size(adminBund, year):
         'population': population or None,
         'one_person_households': one_person,
         'multi_person_size': chain.multi_person_size(population, households, one_person),
+    }
+
+
+def _neighborhood_household_size(adminBund, year):
+    """calculate_household_size of a district or neighborhood from its neighborhoods' CBS figures; None without any."""
+    from django.db.models import Max
+
+    hoods = neighborhoods_within(adminBund)
+    area = chain.area_household_size(hoods.values_list('households', 'avgHouseholdSize', 'onePersonHouseholds_pct'))
+    if area is None:
+        return None
+    size, households, persons, one_person = area
+    city = city_of(adminBund)
+    record, latest = (HouseholdSize.for_year(city, year), HouseholdSize.latest(city.pk)) if city else (None, None)
+    scaled = chain.residents_for_year(size, record.average_size if record else None,
+                                      latest.average_size if latest else None)
+    factor = scaled / size
+    data_date = hoods.filter(avgHouseholdSize__isnull=False).aggregate(d=Max('populationDate'))['d']
+    data_year = data_date.year if data_date else None
+    return {
+        'average_size': round(scaled, 3),
+        'year': data_year,
+        'carried': bool(record and record.year != year),
+        'households': households,
+        'population': round(persons * factor),
+        'one_person_households': round(one_person) if one_person is not None else None,
+        'multi_person_size': chain.multi_person_size(persons * factor, households, one_person),
+        'source': 'Wijken en Buurten',
     }
 
 
@@ -195,12 +234,14 @@ def calculate_living_alone(adminBund):
 def calculate_dwellings(adminBund, year=None):
     """Dwellings (BAG woonfunctie) of the unit, those that count as homes, and the residents estimated for them.
 
-    The stored `Property.residents` (written by housing/signals.py) is the city's
-    *latest* average persons per home. With a `year`, the estimate follows the
-    dashboard instead: the unit's dwellings of each city x that city's average
-    size of `year` (HouseholdSize.for_year; the closest year where the year has
-    none), so a 2019 view does not use the 2026 size. Without a year, or for a
-    city without a household size, the stored values are summed. A dwelling is
+    The stored `Property.residents` (written by housing/signals.py) is the CBS mean
+    household size of the dwelling's neighborhood, else the city's *latest* average
+    persons per home. With a `year`, the estimate follows the dashboard: the stored
+    residents of each city x that city's change of average size from its latest
+    year to `year` (chain.residents_for_year; HouseholdSize.for_year takes the
+    closest year where the year has none), so a 2019 view does not use the 2026
+    size and the neighborhoods keep their pattern. Without a year, or for a city
+    without a household size, the stored values are summed. A dwelling is
     usable when its building is not vacant and its area is at least
     chain.MIN_DWELLING_AREA_SQM; `usable_share` (1.0 without mapped dwellings) is
     what the supply of the unit is scaled by.
@@ -220,8 +261,10 @@ def calculate_dwellings(adminBund, year=None):
             n=Count('id'), stored=Sum('residents'))
         residents = 0
         for row in per_city:
-            record = HouseholdSize.for_year(row['building__neighborhood__district__city_id'], year)
-            residents += row['n'] * record.average_size if record else (row['stored'] or 0)
+            city_id = row['building__neighborhood__district__city_id']
+            record, latest = HouseholdSize.for_year(city_id, year), HouseholdSize.latest(city_id)
+            residents += chain.residents_for_year(row['stored'] or 0, record.average_size if record else None,
+                                                  latest.average_size if latest else None)
     return {
         'dwellings': count,
         'usable_dwellings': agg['usable'] or 0,

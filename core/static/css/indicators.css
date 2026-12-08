@@ -1181,12 +1181,13 @@ input[type="range"].zone-slider:focus-visible { outline: 1px solid var(--accent)
 .pc-line.pc-projection { stroke: var(--accent); stroke-dasharray: 4 3; }
 .pc-key.pc-projection::before { border-color: var(--accent); border-top-style: dashed; }
 
-/* ── Price-to-income ruler (housing): one cell per year of median household income ──────────────
+/* ── Price + interest to income ruler (housing): one cell per year of median household income ──────────────
    The cells are tinted by their Demographia band (chain.PTI_BANDS) and filled up to the ratio; the fill
    sweeps left to right once on render (the card's only motion). */
 .pti-card .is-ok   { --band: var(--success); }
 .pti-card .is-warn { --band: var(--warning); }
 .pti-card .is-bad  { --band: var(--error); }
+.pti-card .is-critical { --band: color-mix(in srgb, var(--error) 62%, #000); }   /* Demographia 2025: impossibly unaffordable */
 .pti-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
 .pti-times { font-size: 0.6em; margin-left: 3px; color: var(--text-tertiary); }
 .pti-verdict {
@@ -1194,7 +1195,7 @@ input[type="range"].zone-slider:focus-visible { outline: 1px solid var(--accent)
   text-transform: uppercase; letter-spacing: 0.02em; line-height: 1;
   color: var(--band, var(--text-secondary));
 }
-.pti-ruler { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; height: 20px; }
+.pti-ruler { display: grid; grid-template-columns: repeat(var(--cells, 24), minmax(0, 1fr)); gap: 2px; height: 20px; }
 .pti-cell {
   position: relative; overflow: hidden;
   background: color-mix(in srgb, var(--band) 14%, transparent);
@@ -1203,8 +1204,8 @@ input[type="range"].zone-slider:focus-visible { outline: 1px solid var(--accent)
   content: ""; position: absolute; inset: 0 auto 0 0; width: var(--fill, 0%);
   background: var(--band);
   transform-origin: left;
-  animation: ptiFill 70ms linear both;
-  animation-delay: calc(240ms + var(--i, 0) * 70ms);
+  animation: ptiFill 40ms linear both;
+  animation-delay: calc(240ms + var(--i, 0) * 40ms);
 }
 @keyframes ptiFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .pti-scale {
@@ -1212,7 +1213,7 @@ input[type="range"].zone-slider:focus-visible { outline: 1px solid var(--accent)
   font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
   text-transform: uppercase; color: var(--text-tertiary);
 }
-.pti-scale span { position: absolute; left: calc(var(--at) / 12 * 100%); transform: translateX(-50%); white-space: nowrap; }
+.pti-scale span { position: absolute; left: calc(var(--at) / var(--cells, 24) * 100%); transform: translateX(-50%); white-space: nowrap; }
 .pti-scale span:first-child { transform: none; }
 .pti-scale span:last-child { transform: translateX(-100%); }
 /* price over income, set as the fraction it is */
@@ -1322,9 +1323,9 @@ body:not([data-map-mode]) .mortgage-static { display: none; }
 .slider-zones-container:not(:has(.slider-zones)) input[type="range"].zone-slider::-webkit-slider-thumb { margin-top: -5px; }
 
 /* ── Population panel (mainMap/population/): income line, expense bar, age bars ─────────────── */
-.population-panel { padding: 0 4px; }
-.population-panel .ind-header { margin-bottom: 16px; }
-.population-panel .ind-population { margin-top: 4px; font-size: 0.78rem; color: var(--text-tertiary); }
+.pop-lens-panel { padding: 0 4px; }
+.pop-lens-panel .ind-header { margin-bottom: 16px; }
+.pop-lens-panel .ind-population { margin-top: 4px; font-size: 0.78rem; color: var(--text-tertiary); }
 .pop-note { font-size: 11px; color: var(--text-tertiary); }
 .pi-chart { width: 100%; height: auto; display: block; margin: 6px 0 2px; }
 .pi-grid { stroke: var(--border); stroke-width: 1; }

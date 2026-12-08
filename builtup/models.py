@@ -471,7 +471,7 @@ class Property(models.Model):
     unitaryPrice_EUR_per_sqm = models.FloatField(help_text="Unitary price in EUR per square meter", null=True, blank=True)
     # Not derived in save(): builtup must not import housing. housing/signals.py
     # writes it (DAG edge Household_Size -> Property) for dwellings only.
-    residents = models.FloatField(null=True, blank=True, help_text="Estimated residents: the city's average persons per home (CBS household size), for dwellings; set by housing/signals.py")
+    residents = models.FloatField(null=True, blank=True, help_text="Estimated residents of a dwelling: its neighborhood's CBS mean household size, else the city's average persons per home; set by housing/signals.py")
     # Written by housing/signals.py (DAG edge Accessibility -> Property) for dwellings only, like residents:
     # builtup must not import housing, so priceModel is a lazy string reference and nothing here derives it.
     modelledPrice_EUR_per_sqm = models.FloatField(null=True, blank=True, help_text="Modelled price per m2: the postcode area's WOZ value per m2 x exp(sum of beta x change in each accessibility term). Association-based scenario (upper bound), not a forecast; the observed unitaryPrice_EUR_per_sqm is untouched")

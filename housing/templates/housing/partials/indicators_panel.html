@@ -67,7 +67,7 @@
     {% if indicators.household_size %}
     <div>
       <span id="zone-tag" class="threshold-tag ok">Typical</span>
-      <span style="font-size:10px; color:rgba(var(--accent-1-rgb), 0.45);">CBS {{ indicators.household_size_year }}: {{ indicators.household_size_stored }}{% if indicators.household_size_carried %} · carried over to {{ year|unlocalize }} (no household forecast is published){% endif %}</span>
+      <span style="font-size:10px; color:rgba(var(--accent-1-rgb), 0.45);">CBS {% if indicators.household_size_source %}{{ indicators.household_size_source }} {% endif %}{{ indicators.household_size_year|unlocalize }}: {{ indicators.household_size_stored }}{% if indicators.household_size_carried %} · carried over to {{ year|unlocalize }} (no household forecast is published){% endif %}</span>
     </div>
     {% else %}
     <div style="font-size:0.8rem; color:rgba(var(--accent-1-rgb), 0.55);">

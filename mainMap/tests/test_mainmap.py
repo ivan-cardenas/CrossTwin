@@ -284,6 +284,16 @@ class ModelGeoJsonTests(TestCase):
         self.assertEqual(meta['soil_type__infiltrationMin_mm_h']['label'], 'Infiltration rate min')
         self.assertEqual(meta['soil_type__infiltrationMin_mm_h']['unit'], 'mm/h')
 
+    def test_neighborhood_profile_fields_stay_out_of_the_popup(self):
+        """POPUP_HIDDEN_FIELDS: the CBS profile is flagged popup=False; the summary fields are not."""
+        from administrative.models import Neighborhood
+        from mainMap.views import _field_metadata
+        meta = _field_metadata(Neighborhood)
+        for name in ('age0_15_pct', 'gasUse_m3', 'socialAssistance', 'energyDataSource'):
+            self.assertIs(meta[name].get('popup'), False, name)
+        for name in ('neighborhoodName', 'currentPopulation', 'households'):
+            self.assertNotIn('popup', meta[name], name)
+
     def test_soil_map_is_coloured_by_legend_unit(self):
         """Fill colour = BRO legend colour of SoilType.unitCode, legend = units present."""
         from physicalEnv.models import SoilArea, SoilType

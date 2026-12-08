@@ -1373,6 +1373,7 @@ function _popupTable(properties, fields = {}, skipKey = null) {
     if (key.endsWith('_id') && fields[key.slice(0, -3)]) continue;
 
     const meta  = fields[key] || null;
+    if (meta?.popup === false) continue;   // in the GeoJSON, not the popup (views.py::POPUP_HIDDEN_FIELDS)
     const label = _withoutUnit(_sentenceCase(meta?.label || key.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase())), meta?.unit);
     const title = meta?.help_text ? ` title="${meta.help_text}"` : '';
 

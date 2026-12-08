@@ -38,6 +38,7 @@ from core.cache import bump_layer_version
 
 from administrative.models import Neighborhood
 
+from .calculations import chain
 from .models import (
     HouseholdSize, HousingAffordability, HousingProject, HousingSupplyDemand, MortgageRate,
     NeighborhoodSocialProfile, Rentals, ResidentialProperty, WOZValue,
@@ -62,23 +63,47 @@ def _resave(objects):
             logger.warning("Could not refresh %s: %s", obj, exc)
 
 
-def _dwellings_of_city(city_id):
-    return Property.objects.filter(
-        usageFunction__contains=[DWELLING],
-        building__neighborhood__district__city_id=city_id,
-    )
+def _dwellings_of_neighborhood(neighborhood_id):
+    return Property.objects.filter(usageFunction__contains=[DWELLING], building__neighborhood_id=neighborhood_id)
 
 
 def _set_city_residents(city_id):
     """
-    Every dwelling of the city is occupied by the city's latest average household
-    size (None without one). One set-based UPDATE, so no per-property signal.
+    Every dwelling of the city holds its neighborhood's CBS mean household size, else the city's latest average
+    size (chain.dwelling_residents; None without either). One set-based UPDATE per neighborhood, so no
+    per-property signal.
 
     DAG edge: Household_Size -> Property
     """
     size = HouseholdSize.latest(city_id)
-    changed = _dwellings_of_city(city_id).update(residents=size.average_size if size else None)
+    city_size = size.average_size if size else None
+    changed = 0
+    for hood_id, hood_size in (Neighborhood.objects.filter(district__city_id=city_id)
+                               .values_list("pk", "avgHouseholdSize")):
+        changed += _dwellings_of_neighborhood(hood_id).update(
+            residents=chain.dwelling_residents(hood_size, city_size))
     if changed:
+        bump_layer_version(Property, ResidentialProperty)
+        residents_changed.send(sender=Property, city_id=city_id)
+
+
+def _set_neighborhood_residents(neighborhood_id, city_id):
+    """
+    The dwellings of one neighborhood after its CBS mean household size changed (chain.dwelling_residents).
+    Under a bulk import the city is queued instead and refreshed once.
+
+    DAG edge: Household_Size -> Property
+    """
+    pending = getattr(_deferred, "pending", None)
+    if pending is not None:
+        pending.add(city_id)
+        return
+    hood_size = Neighborhood.objects.filter(pk=neighborhood_id).values_list("avgHouseholdSize", flat=True).first()
+    size = HouseholdSize.latest(city_id)
+    residents = chain.dwelling_residents(hood_size, size.average_size if size else None)
+    stale = _dwellings_of_neighborhood(neighborhood_id)
+    stale = stale.filter(residents__isnull=False) if residents is None else stale.exclude(residents=residents)
+    if stale.update(residents=residents):
         bump_layer_version(Property, ResidentialProperty)
         residents_changed.send(sender=Property, city_id=city_id)
 
@@ -206,6 +231,25 @@ def household_size_changed(sender, instance, raw=False, **kwargs):
         _refresh_city_housing(instance.city_id)
 
 
+@receiver(post_save, sender=Neighborhood, dispatch_uid="housing_neighborhood_saved")
+def neighborhood_saved(sender, instance, raw=False, **kwargs):
+    """
+    A saved neighborhood (e.g. the CBS Wijken en Buurten import of its mean household size) re-derives the residents
+    of its dwellings. Failures never block the neighborhood.
+
+    DAG edge: Household_Size -> Property
+    """
+    if raw:
+        return
+    try:
+        city_id = (Neighborhood.objects.filter(pk=instance.pk)
+                   .values_list("district__city_id", flat=True).first())
+        if city_id is not None:
+            _set_neighborhood_residents(instance.pk, city_id)
+    except Exception:   # noqa: BLE001 - never block the neighborhood save that caused it
+        logger.exception("Residents refresh after a neighborhood save failed")
+
+
 # ── rent -> affordability (income / expenses) ────────────────────────
 
 @receiver(post_save, sender=Rentals, dispatch_uid="housing_rental_saved")
@@ -328,22 +372,26 @@ def accessibility_cascaded(sender, mode=None, building_ids=(), **kwargs):
 @receiver(post_save, sender=ResidentialProperty, dispatch_uid="housing_residential_property_saved")
 def property_saved(sender, instance, raw=False, **kwargs):
     """
-    A new or edited property gets the city's average only when it is a dwelling.
+    A new or edited property gets its neighborhood's CBS mean household size (else the city's average) only when it
+    is a dwelling.
     Under a bulk import the city is queued instead and refreshed once.
 
     DAG edge: Household_Size -> Property
     """
     if raw:
         return
-    city_id = (Property.objects.filter(pk=instance.pk)
-               .values_list('building__neighborhood__district__city_id', flat=True).first())
+    city_id, hood_size = (Property.objects.filter(pk=instance.pk)
+                          .values_list('building__neighborhood__district__city_id',
+                                       'building__neighborhood__avgHouseholdSize').first() or (None, None))
     if city_id is None:
         return
     if getattr(_deferred, "pending", None) is not None:
         _deferred.pending.add(city_id)
         return
-    size = HouseholdSize.latest(city_id) if DWELLING in (instance.usageFunction or []) else None
-    residents = size.average_size if size else None
+    residents = None
+    if DWELLING in (instance.usageFunction or []):
+        size = HouseholdSize.latest(city_id)
+        residents = chain.dwelling_residents(hood_size, size.average_size if size else None)
     if instance.residents != residents:
         Property.objects.filter(pk=instance.pk).update(residents=residents)
         instance.residents = residents

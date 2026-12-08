@@ -13,7 +13,8 @@ values because both call these functions.
 
     average_size  = population / households          (CBS, per city and year)
     demand_units  = population / average_size         (homes needed)
-    residents     = average_size                      (per occupied dwelling)
+    residents     = the neighborhood's CBS mean household size, else the
+                    city's average_size              (per occupied dwelling)
 
 DAG edges: Total_Population, Household_Size -> Housing_Demand
            Household_Size -> Property
@@ -241,6 +242,34 @@ def average_household_size(population, households):
     return population / households
 
 
+def dwelling_residents(neighborhood_size, city_size):
+    """
+    Persons in one dwelling (Property.residents): the CBS mean household size of its neighborhood (Wijken en Buurten,
+    Neighborhood.avgHouseholdSize), else the city's latest average size (HouseholdSize). None without either.
+
+    DAG edge: Household_Size -> Property
+    """
+    if neighborhood_size and neighborhood_size > 0:
+        return neighborhood_size
+    return city_size
+
+
+def residents_for_year(stored_residents, size_of_year, latest_size):
+    """
+    Residents of a city's dwellings in a dashboard year: the stored residents (each dwelling at its neighborhood's
+    size, else the city's latest) times the city's change of average size from its latest year to `year`:
+
+        residents(year) = stored x size(year) / size(latest)
+
+    The neighborhoods keep their pattern and follow the city's trend. The stored value without both sizes.
+
+    DAG edge: Household_Size -> Property
+    """
+    if not stored_residents or not size_of_year or not latest_size:
+        return stored_residents
+    return stored_residents * size_of_year / latest_size
+
+
 def demand_units(population, average_size):
     """Homes needed to house `population` at `average_size` persons each (None without inputs)."""
     if population is None or not average_size:
@@ -281,6 +310,45 @@ def multi_person_size(population, households, one_person_households):
     if multi <= 0 or population <= one_person_households:
         return None
     return (population - one_person_households) / multi
+
+
+def area_household_size(rows):
+    """
+    Mean household size of a group of neighborhoods from their CBS Wijken en Buurten figures, weighted by households:
+
+        s = sum(H_n x s_n) / sum(H_n)          one-person households = sum(H_n x p_n / 100)
+
+    `rows` is [(households H_n, mean size s_n, one-person share p_n in % or None)]; rows without H_n or s_n are left
+    out. Returns (s, households, persons, one-person households or None when a row has no share), or None without
+    any row.
+
+    DAG edge: Household_Size -> Property (the size below the municipality)
+    """
+    used = [(h, s, p) for h, s, p in rows if h and s and h > 0 and s > 0]
+    if not used:
+        return None
+    households = sum(h for h, _, _ in used)
+    persons = sum(h * s for h, s, _ in used)
+    one_person = (sum(h * p / 100.0 for h, _, p in used)
+                  if all(p is not None for _, _, p in used) else None)
+    return persons / households, households, persons, one_person
+
+
+def multi_person_size_from_mean(average_size, one_person_pct):
+    """
+    Persons per multi-person household of an area from its mean household size and its share of one-person
+    households (CBS Wijken en Buurten per buurt):
+
+        m = (average_size - p) / (1 - p)          p = one_person_pct / 100
+
+    One-person households hold one person each. None without both inputs or without multi-person households.
+    """
+    if one_person_pct is None or not average_size:
+        return None
+    p = min(max(one_person_pct, 0.0), 100.0) / 100.0
+    if p >= 1.0:
+        return None
+    return (average_size - p) / (1.0 - p)
 
 
 def living_alone_share(one_person_households, residents):
@@ -674,7 +742,7 @@ def what_if_affordability(records, rate_pct):
 # The class factor spreads the households of a neighborhood around its mean (class_factors keeps the mean).
 
 HOUSEHOLD_SEED = 1      # default seed of the composition draw; stored with every household
-HOUSEHOLD_METHOD = "seeded draw per neighborhood: one-person at the CBS share of households, else a couple with children at the municipality's mean multi-person size (v1)"
+HOUSEHOLD_METHOD = "seeded draw per neighborhood: one-person at the CBS share, else a couple with children at the CBS multi-person size (v2)"
 ADULTS_MULTI = 2        # a multi-person household is a couple; single parents and shared homes are not distinguished (CBS gives no split per buurt)
 # CBS equivalence factors (CBS, Materiele welvaart in Nederland 2020, annex A, table A.1: empirical, from the Budgetonderzoek
 # 1995-2000; https://longreads.cbs.nl/materiele-welvaart-in-nederland-2020/bijlagen). {(adults, children under 18): factor};
@@ -874,20 +942,24 @@ def household_stress(adults, children, standardised_income, cost, ses, tenure_fa
 
 
 # Demographia International Housing Affordability (Median Multiple) categories: (upper bound, key, label, status).
-# Demographia, International Housing Affordability 2023 edition, Table 1; http://www.demographia.com/dhi.pdf
+# Cox, W. (2025). Demographia International Housing Affordability, 2025 Edition: 3.0 & under, 3.1-4.0, 4.1-5.0,
+# 5.1-8.9, 9.0 & over. The published multiples have one decimal, so a ratio is rounded to one decimal before banding.
 PTI_BANDS = (
     (3.0, "affordable", "Affordable", "ok"),
     (4.0, "moderate", "Moderately unaffordable", "warn"),
     (5.0, "serious", "Seriously unaffordable", "warn"),
-    (float("inf"), "severe", "Severely unaffordable", "bad"),
+    (8.9, "severe", "Severely unaffordable", "bad"),
+    (float("inf"), "impossible", "Impossibly unaffordable", "critical"),
 )
-PTI_SCALE_YEARS = 12     # the card's ruler: one cell per year of income
+PTI_MARKS = (3.0, 5.0, 8.9)   # the ruler's scale marks: the affordable, serious and severe upper bounds
+PTI_SCALE_YEARS = 24     # the card's ruler: one cell per year of income (price + interest reaches ~2-3x the price)
 
 
 def pti_band(ratio):
     """{'key', 'label', 'status'} of the Demographia category of a median multiple; None without one."""
     if not ratio:
         return None
+    ratio = round(ratio, 1)
     for upper, key, label, status in PTI_BANDS:
         if ratio <= upper:
             return {"key": key, "label": label, "status": status}
@@ -904,6 +976,41 @@ def price_to_income(prices, incomes):
     return price / income if price and income else None
 
 
+# ── Price + interest to income: what a buyer actually pays for the median home ──
+#
+#   factor          = (1 - LTV) + 12 n x annuity_payment(LTV, rate, n)     (per euro of price: down payment + every
+#                                                                            monthly payment, principal + interest)
+#   cost-to-income  = factor x price-to-income
+#
+# The category stays Demographia's, taken on the price multiple it was defined for (the bands are not cited for a cost
+# including interest): on the cost ruler its boundaries sit at 3.0 x factor, 4.0 x factor and 5.0 x factor.
+
+def purchase_cost_factor(rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS, ltv=MORTGAGE_LTV):
+    """
+    Total cost of buying a home per euro of its price: the down payment (1 - ltv) plus all annuity payments on the loan
+    (ltv; principal + interest) over the term. 1.0 at a zero rate; None without a rate or a term.
+
+    DAG edge: Central_Bank -> Mortgage (the interest of the purchase)
+    """
+    if rate_pct is None or not term_years:
+        return None
+    paid = 12 * term_years * annuity_payment(ltv, rate_pct, term_years) if ltv else 0.0
+    return (1.0 - ltv) + paid
+
+
+def cost_to_income(price_multiple, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS, ltv=MORTGAGE_LTV):
+    """
+    Years of median household income that buying the median home costs, price + mortgage interest:
+    price_to_income x purchase_cost_factor. None without a price multiple or a rate.
+
+    DAG edges: Property        -> Affordability_Stress
+               Income_Expenses -> Affordability_Stress
+               Mortgage        -> Affordability_Stress
+    """
+    factor = purchase_cost_factor(rate_pct, term_years, ltv)
+    return price_multiple * factor if price_multiple and factor else None
+
+
 def household_distribution(households, areas, year, rate_pct, rent_factor=1.0, price_factor=1.0,
                            term_years=MORTGAGE_DEFAULT_TERM_YEARS, ltv=MORTGAGE_LTV):
     """
@@ -917,7 +1024,8 @@ def household_distribution(households, areas, year, rate_pct, rent_factor=1.0, p
     'skipped', 'incomes'}; a household without income or cost is only counted in 'skipped'. 'incomes' are the medians of the
     year (EUR, rounded): {'household' (the households' own incomes), 'standardised' (the neighborhoods' standardised
     incomes), 'classes' ({class: median}), 'price' (median dwelling price x the price index), 'price_to_income'
-    (price_to_income of all dwellings with an income: owners and renters)}. 'mortgage' is the owners' side of the year:
+    (price_to_income of all dwellings with an income: owners and renters), 'purchase_cost' (median price x
+    purchase_cost_factor: price + interest at `rate_pct`), 'cost_to_income' (cost_to_income)}. 'mortgage' is the owners' side of the year:
     {'payment' (median monthly annuity, EUR), 'loan' (median loan = ltv x indexed price), 'owners' (owner-occupied dwellings
     with a price)}; 'tenure_burden_pct' the mean burden of renters and of owners ({'renter', 'owner'}, % or None).
     """
@@ -972,11 +1080,15 @@ def household_distribution(households, areas, year, rate_pct, rent_factor=1.0, p
         return round(100.0 * sum(values) / len(values), 1) if values else None
 
     ratio = price_to_income(prices, own_incomes)
+    factor = purchase_cost_factor(rate_pct, term_years, ltv)
+    with_interest = cost_to_income(ratio, rate_pct, term_years, ltv)
     incomes = {'household': rounded(median(own_incomes)),
                'standardised': rounded(median([i for i, _ in income_cache.values() if i])),
                'classes': {name: rounded(median(values)) for name, values in class_incomes.items()},
                'price': rounded(median(prices)),
-               'price_to_income': round(ratio, 2) if ratio else None}
+               'price_to_income': round(ratio, 2) if ratio else None,
+               'purchase_cost': rounded(median(prices) * factor) if prices and factor else None,
+               'cost_to_income': round(with_interest, 2) if with_interest else None}
     return {'households': sum(levels.values()), 'levels': levels, 'earners': earners, 'classes': classes,
             'mean_burden_pct': mean_pct(burdens),
             'tenure_burden_pct': {tenure: mean_pct(values) for tenure, values in tenure_burdens_.items()},
@@ -1460,7 +1572,7 @@ def mean_equivalence_scale(one_person_pct, average_size):
     p = min(max(one_person_pct, 0.0), 100.0) / 100.0
     if p >= 1.0:
         return 1.0
-    multi_size = max((average_size - p) / (1.0 - p), float(ADULTS_MULTI))
+    multi_size = max(multi_person_size_from_mean(average_size, one_person_pct), float(ADULTS_MULTI))
     children = multi_size - ADULTS_MULTI
     low, high = math.floor(children), math.ceil(children)
     f_low, f_high = equivalence_scale(ADULTS_MULTI, low), equivalence_scale(ADULTS_MULTI, high)

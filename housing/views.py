@@ -434,7 +434,14 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     # Price-to-income of the scenario year: the households' median multiple (prices follow the price index, incomes the
     # CBS history and its trend); the neighborhood records of that exact year only without households.
     year_incomes = (household_stress or {}).get('incomes') or {}
-    affordability_index = year_incomes.get('price_to_income') or aff.get('avg_affordability_index')
+    price_multiple = year_incomes.get('price_to_income') or aff.get('avg_affordability_index')
+    # the headline is price + interest over income (what a buyer repays at the slider's rate); the category stays
+    # Demographia's, on the price multiple it is defined for. Without a rate the price multiple alone is shown.
+    cost_factor = chain.purchase_cost_factor(effective_rate)
+    with_interest = chain.cost_to_income(price_multiple, effective_rate)
+    affordability_index = round(with_interest, 2) if with_interest else price_multiple
+    if not with_interest:
+        cost_factor = 1.0
     if household_stress and household_stress['mean_burden_pct'] is not None:
         cost_burden_pct = household_stress['mean_burden_pct']
         renter_burden = household_stress['tenure_burden_pct']['renter']
@@ -456,6 +463,7 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
         'household_size': round(size, 2) if size else None,
         'household_size_stored': round(stored_size, 2) if stored_size else None,
         'household_size_year': household.get('year'),
+        'household_size_source': household.get('source'),
         'household_size_carried': household.get('carried', False),
         'size_min': chain.SIZE_MIN,
         'size_max': chain.SIZE_MAX,
@@ -563,8 +571,13 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
 
         # -- Affordability --
         'affordability_index': affordability_index,
-        'affordability_band': chain.pti_band(affordability_index),
-        'affordability_ruler': _pti_ruler(affordability_index),
+        'affordability_band': chain.pti_band(price_multiple),
+        'affordability_price_multiple': price_multiple,
+        'affordability_with_interest': bool(with_interest),
+        'affordability_cost_factor': cost_factor,
+        'affordability_ruler': _pti_ruler(affordability_index, cost_factor),
+        'affordability_marks': _pti_marks(cost_factor),
+        'affordability_scale': chain.PTI_SCALE_YEARS,
         'affordability_ruler_overflow': bool(affordability_index and affordability_index > chain.PTI_SCALE_YEARS),
         'stress_bars': _stress_rows(household_stress),
         'affordability_from_households': bool(year_incomes.get('price_to_income')),
@@ -590,12 +603,24 @@ def _build_indicators(data, household_size_override=None, alone_override=None,
     }
 
 
-def _pti_ruler(ratio):
-    """Cells of the price-to-income ruler: one per year of income, {'fill' (% of the cell), 'status' (its band)}."""
+def _pti_ruler(ratio, cost_factor=1.0):
+    """
+    Cells of the affordability ruler: one per year of income, {'fill' (% of the cell), 'status' (its band)}. `ratio` is
+    years of income (price + interest); a cell takes the Demographia band of the price multiple it stands for
+    (its years / cost_factor), so the band boundaries sit at 3, 4 and 5 x cost_factor.
+    """
     if not ratio:
         return []
-    return [{'fill': round(min(max(ratio - i, 0.0), 1.0) * 100), 'status': chain.pti_band(i + 1)['status']}
+    factor = cost_factor or 1.0
+    return [{'fill': round(min(max(ratio - i, 0.0), 1.0) * 100), 'status': chain.pti_band((i + 1) / factor)['status']}
             for i in range(chain.PTI_SCALE_YEARS)]
+
+
+def _pti_marks(cost_factor=1.0):
+    """Scale marks of the ruler: 0, the band boundaries of chain.PTI_MARKS (x cost_factor years) that fit, the end."""
+    factor = cost_factor or 1.0
+    inner = [round(upper * factor, 1) for upper in chain.PTI_MARKS if upper * factor < chain.PTI_SCALE_YEARS - 2]
+    return [0] + inner + [chain.PTI_SCALE_YEARS]
 
 
 def _stress_rows(stress):

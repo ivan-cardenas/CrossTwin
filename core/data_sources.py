@@ -199,9 +199,10 @@ REFERENCES = [
      "it sets the moderate/high bands of the affordability stress level. The SES weight (10 % of the burden per SD of the "
      "CBS socio-economic status score) is a modelling assumption, not a cited coefficient.",
      "housing/calculations/chain.py::BURDEN_MODERATE, BURDEN_HIGH, SES_WEIGHT"),
-    ("Demographia Median Multiple", "Demographia, *International Housing Affordability* (2023 edition): the Median "
+    ("Demographia Median Multiple", "Cox, W. (2025). Demographia, *International Housing Affordability*, 2025 Edition: the Median "
      "Multiple (median house price / median household income) and its categories affordable <= 3.0, moderately "
-     "unaffordable 3.1-4.0, seriously unaffordable 4.1-5.0, severely unaffordable >= 5.1.",
+     "unaffordable 3.1-4.0, seriously unaffordable 4.1-5.0, severely unaffordable 5.1-8.9, impossibly unaffordable "
+     ">= 9.0.",
      "housing/calculations/chain.py::price_to_income, PTI_BANDS"),
     ("Eurostat DEGURBA 2021", "Eurostat (2021). *Applying the Degree of Urbanisation: a methodological manual*.",
      "builtup/calculations/degurba.py"),

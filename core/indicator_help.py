@@ -240,7 +240,7 @@ HELP = {
     "housing.household_size": {
         "title": "Average Persons per Home",
         "what": "How many residents live in an occupied home on average.",
-        "how": "The default is the CBS figure for the area: population forecast divided by private households on 1 January. Housing demand uses it, and every dwelling on the map is assumed to hold this many residents. Dragging the slider recalculates demand and coverage without saving anything.",
+        "how": "The default is the CBS figure for the area: population forecast divided by private households on 1 January. For a district or neighborhood it is the CBS Wijken en Buurten mean household size of its neighborhoods, weighted by their households (the city's figure where they have none). Housing demand uses it, and each dwelling on the map holds its neighborhood's size. Dragging the slider recalculates demand and coverage without saving anything.",
         "eq": [
             "Persons per home = {population | private households}",
             "Housing demand = {population | persons per home}",
@@ -268,14 +268,20 @@ HELP = {
         "note": "Below 100 % there are not enough homes for the estimated demand.",
     },
     "housing.affordability": {
-        "title": "Affordability (Price-to-Income)",
-        "what": "How many years of income it takes to buy the median home.",
-        "how": "For the year of the slider, from the households (see Household Stress): the median price of the dwellings (modelled price, moved with the price index) over the median yearly disposable income of their households (the CBS history, projected after the last CBS year). The badge is the households' mean housing-cost burden. Without households it falls back to the neighborhood records of that exact year (median house price / median income, averaged), which exist only for the imported years.",
+        "title": "Affordability (Price + Interest to Income)",
+        "what": "How many years of income it takes to buy the median home, counting the mortgage interest a buyer pays on top of the price.",
+        "how": "For the year of the slider, from the households (see Household Stress): the median price of the dwellings (modelled price, moved with the price index) over the median yearly disposable income of their households (the CBS history, projected after the last CBS year). That price multiple is then scaled by the cost of buying with a mortgage: the down payment plus every monthly annuity payment (principal and interest) over 30 years at the rate of the Mortgage slider, on a loan of the full price. The badge is the households' mean housing-cost burden. Without households it falls back to the neighborhood records of that exact year (median house price / median income, averaged), which exist only for the imported years. Without a mortgage rate the price multiple alone is shown.",
         "eq": [
-            "Price-to-income = {median dwelling price × price index | median household income}",
+            "Price + interest to income = {median dwelling price × price index | median household income} × cost factor",
+            "Cost factor = (1 − LTV) + 12 n × LTV × {r | 1 − (1 + r)^(−12 n)}",
             "Cost burden = mean of {12 × rent or mortgage payment | household income} × 100 %",
         ],
-        "note": "Demographia's Median Multiple categories: up to 3.0× affordable, 3.1–4.0× moderately, 4.1–5.0× seriously and 5.1× or more severely unaffordable. The ruler has one cell per year of income, tinted by its category.",
+        "where": [
+            ("r", "monthly interest rate = the Mortgage slider's yearly rate ÷ 12"),
+            ("n", "term in years (30)"),
+            ("LTV", "loan-to-value of the purchase (100 %, the Dutch legal maximum)"),
+        ],
+        "note": "The category is Demographia's Median Multiple, taken on the price alone (the multiple it is defined for): 3.0× and under affordable, 3.1–4.0× moderately, 4.1–5.0× seriously, 5.1–8.9× severely and 9.0× or more impossibly unaffordable (Demographia International Housing Affordability, 2025 Edition). The ruler has one cell per year of income; its colours change where those price boundaries fall once interest is added (3 and 5 × the cost factor). At 4 % over 30 years the cost factor is about 1.72.",
     },
     "housing.mortgage": {
         "title": "Average Fixed Mortgage Rate",

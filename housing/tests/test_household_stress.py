@@ -185,8 +185,11 @@ class HouseholdStressEquationTests(SimpleTestCase):
         self.assertIsNone(chain.price_to_income([300_000], [None]))
 
     def test_price_to_income_takes_the_demographia_category(self):
-        self.assertEqual([chain.pti_band(r)["key"] for r in (3.0, 3.1, 4.0, 5.0, 5.1)],
-                         ["affordable", "moderate", "moderate", "serious", "severe"])
+        # Demographia 2025: 3.0 & under, 3.1-4.0, 4.1-5.0, 5.1-8.9, 9.0 & over, on the ratio rounded to one decimal
+        self.assertEqual([chain.pti_band(r)["key"] for r in (3.0, 3.04, 3.1, 4.0, 5.0, 5.1, 8.9, 8.96, 9.0, 14.0)],
+                         ["affordable", "affordable", "moderate", "moderate", "serious", "severe", "severe",
+                          "impossible", "impossible", "impossible"])
+        self.assertEqual(chain.pti_band(9.0)["status"], "critical")
         self.assertIsNone(chain.pti_band(None))
 
     def test_the_ruler_fills_one_cell_per_year_of_income(self):
@@ -194,6 +197,26 @@ class HouseholdStressEquationTests(SimpleTestCase):
         self.assertEqual(len(cells), chain.PTI_SCALE_YEARS)
         self.assertEqual([c["fill"] for c in cells[:7]], [100, 100, 100, 100, 100, 50, 0])
         self.assertEqual([c["status"] for c in cells[2:7]], ["ok", "warn", "warn", "bad", "bad"])
+
+    def test_the_ruler_bands_move_with_the_cost_factor(self):
+        # with a cost factor of 2 the price boundaries 3 / 5 / 8.9 fall at 6 / 10 / 17.8 years of income
+        cells = views._pti_ruler(20.0, 2.0)
+        self.assertEqual([c["status"] for c in cells[4:12]], ["ok", "ok", "warn", "warn", "warn", "warn", "bad", "bad"])
+        self.assertEqual([c["status"] for c in cells[16:19]], ["bad", "critical", "critical"])
+        self.assertEqual(views._pti_marks(2.0), [0, 6.0, 10.0, 17.8, chain.PTI_SCALE_YEARS])
+
+    def test_the_purchase_cost_factor_adds_every_annuity_payment(self):
+        # 12 x 30 annuity payments at 4 % on 1 EUR: 360 x 0.004774 = 1.7187; no interest repays the price alone
+        self.assertAlmostEqual(chain.purchase_cost_factor(4.0), 1.71870, places=4)
+        self.assertEqual(chain.purchase_cost_factor(0.0), 1.0)
+        # a 10 % down payment: 0.1 + 0.9 x 1.7187
+        self.assertAlmostEqual(chain.purchase_cost_factor(4.0, ltv=0.9), 0.1 + 0.9 * 1.718695, places=5)
+        self.assertIsNone(chain.purchase_cost_factor(None))
+
+    def test_cost_to_income_is_the_price_multiple_plus_interest(self):
+        self.assertAlmostEqual(chain.cost_to_income(8.0, 4.0), 8.0 * 1.718695, places=4)
+        self.assertIsNone(chain.cost_to_income(None, 4.0))
+        self.assertIsNone(chain.cost_to_income(8.0, None))
 
     def test_the_stress_rows_give_the_high_share_per_group(self):
         levels = {"low": 2, "moderate": 1, "high": 1}
@@ -215,6 +238,9 @@ class HouseholdStressEquationTests(SimpleTestCase):
         self.assertEqual(out["incomes"]["standardised"], 30_000)
         self.assertEqual(out["incomes"]["price"], 330_000)
         self.assertEqual(out["incomes"]["price_to_income"], round(330_000 / 35_550, 2))
+        factor = chain.purchase_cost_factor(4.0)
+        self.assertEqual(out["incomes"]["purchase_cost"], round(330_000 * factor))
+        self.assertEqual(out["incomes"]["cost_to_income"], round(330_000 / 35_550 * factor, 2))
 
     def test_a_year_after_the_history_is_projected(self):
         history = {2022: 30_000.0, 2023: 31_500.0, 2024: 33_075.0}
@@ -249,6 +275,16 @@ class HouseholdAssignmentTests(TestCase):
         self.assertIn("seed 1", Household.objects.first().method)
         # the multi-person size of the municipality: (2 600 - 400) / (1 000 - 400) = 3.67 persons
         self.assertIn("3.67", Household.objects.first().method)
+
+    def test_a_neighborhood_with_its_mean_size_uses_its_own_multi_person_size(self):
+        # buurt: 40 % alone, 2.2 persons per household -> (2.2 - 0.4) / 0.6 = 3.0 persons per multi-person household
+        self.hood.onePersonHouseholds_pct, self.hood.avgHouseholdSize = 40.0, 2.2
+        self.hood.save()
+        for i in range(40):
+            self.dwelling(i)
+        result = households.assign_households()
+        self.assertEqual(result["children"], 24)                  # 24 couples x (3.0 - 2) children
+        self.assertIn("multi-person size 3.0 (buurt)", Household.objects.first().method)
 
     def test_a_neighborhood_without_a_share_uses_the_municipality_and_none_without_either(self):
         self.hood.onePersonHouseholds_pct = None

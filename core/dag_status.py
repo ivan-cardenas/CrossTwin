@@ -68,7 +68,7 @@ EDGE_STATUS = {
     ("LandCover", "Degree_Urbanisation"): (I, "builtup/calculations/urbanisation.py::landcover_shares", "Settlement mask and water share of the cells."),
     ("Household_Size", "Housing_Demand"): (I, "HousingSupplyDemand.save() -> housing/calculations/chain.py::demand_units",
         "HouseholdSize.average_size = population / households (CBS 86291NED)."),
-    ("Household_Size", "Property"): (I, "housing/signals.py::_set_city_residents", "Property.residents of each dwelling = city's latest average size."),
+    ("Household_Size", "Property"): (I, "housing/signals.py::_set_city_residents", "Property.residents of each dwelling = its neighborhood's CBS mean household size, else the city's latest average size."),
     ("CityArea", "Coverage_WS_Area"): (I, "CoverageWaterSupply.save(); watersupply/calculations/indicators.py::calculate_coverage",
         "Borderline: the city geometry only scopes pipes / households."),
     ("CityArea", "Network"): (P, "CoverageWaterSupply.save() -> watersupply/calculations/network_gap.py::urban_gap; receiver urban_area_updated <- physicalEnv.signals.urban_area_changed",

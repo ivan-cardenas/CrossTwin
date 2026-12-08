@@ -45,12 +45,13 @@
     {% endif %}
   </div>
 
-  <!-- Price-to-income: the ruler counts the years of household income the median dwelling costs, one cell per year,
-       each cell in the colour of its Demographia band (chain.PTI_BANDS) -->
+  <!-- Price + interest to income: the ruler counts the years of household income that buying the median dwelling costs
+       (price + all mortgage interest at the slider's rate), one cell per year; each cell in the colour of the Demographia
+       band of the price multiple it stands for (chain.PTI_BANDS, boundaries at 3, 4, 5 and 8.9 x the cost factor) -->
   <div class="card is-headline pti-card">
     <div class="gauge-header">
       <div class="card-icon">🏦</div>
-      <div class="card-label">Price-to-Income</div>
+      <div class="card-label">{% if indicators.affordability_with_interest %}Price + Interest to Income{% else %}Price-to-Income{% endif %}</div>
       {% info_help "housing.affordability" %}
     </div>
     {% if indicators.affordability_index %}
@@ -59,22 +60,28 @@
       <div class="card-value">{{ indicators.affordability_index|floatformat:"1u" }}<span class="pti-times">×</span></div>
       <div class="pti-verdict is-{{ band.status }}">{{ band.label }}</div>
     </div>
-    <div class="pti-ruler" role="img" aria-label="The median dwelling costs {{ indicators.affordability_index|floatformat:'1u' }} years of median household income: {{ band.label|lower }}">
+    <div class="pti-ruler" role="img" style="--cells:{{ indicators.affordability_scale }}" aria-label="Buying the median dwelling costs {{ indicators.affordability_index|floatformat:'1u' }} years of median household income{% if indicators.affordability_with_interest %}, price and interest{% endif %}: {{ band.label|lower }}">
       {% for cell in indicators.affordability_ruler %}<span class="pti-cell is-{{ cell.status }}" style="--fill:{{ cell.fill }}%; --i:{{ forloop.counter0 }}"></span>{% endfor %}
     </div>
-    <div class="pti-scale" aria-hidden="true">
-      <span style="--at:0">0</span><span style="--at:3">3</span><span style="--at:5">5</span><span style="--at:12">12{% if indicators.affordability_ruler_overflow %}+{% endif %} years</span>
+    <div class="pti-scale" aria-hidden="true" style="--cells:{{ indicators.affordability_scale }}">
+      {% for mark in indicators.affordability_marks %}<span style="--at:{{ mark|unlocalize }}">{{ mark|floatformat:"-1u" }}{% if forloop.last %}{% if indicators.affordability_ruler_overflow %}+{% endif %} years{% endif %}</span>{% endfor %}
     </div>
     {% endwith %}
     {% if indicators.affordability_from_households %}
     <div class="pti-fraction">
+      {% if indicators.affordability_with_interest %}
+      <span class="pti-amount">€ {{ indicators.year_incomes.purchase_cost|intcomma }}</span>
+      <span class="pti-what">Median dwelling € {{ indicators.year_incomes.price|intcomma }} + interest at {{ indicators.mortgage_rate|floatformat:"2u" }}%, {{ indicators.year|unlocalize }}</span>
+      {% else %}
       <span class="pti-amount">€ {{ indicators.year_incomes.price|intcomma }}</span>
       <span class="pti-what">Median dwelling, {{ indicators.year|unlocalize }}</span>
+      {% endif %}
       <span class="pti-amount is-den">€ {{ indicators.year_incomes.household|intcomma }}</span>
       <span class="pti-what">Median household income{% if indicators.incomes_projected %}, projected{% endif %}</span>
     </div>
     {% endif %}
     <div class="card-unit">
+      {% if indicators.affordability_with_interest %}Price alone: {{ indicators.affordability_price_multiple|floatformat:"1u" }}× (the Demographia category is taken on it)<br>{% endif %}
       {% if indicators.cost_burden_pct %}Housing costs take {{ indicators.cost_burden_pct|unlocalize }}% of household income{% endif %}
       {% if not indicators.affordability_from_households %}{% if indicators.cost_burden_pct %}<br>{% endif %}From the neighborhood records of {{ indicators.year|unlocalize }}{% endif %}
     </div>

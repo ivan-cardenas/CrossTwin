@@ -90,6 +90,22 @@ POPUP_RELATED_FIELDS = {
 }
 
 
+# Columns kept in a layer's GeoJSON (styles and tools can read them) but left
+# out of its click popup, which shows a short summary: {model label: {field}}.
+# The neighborhood's CBS profile is shown in the Population panel instead
+# (mainMap/views_population.py).
+POPUP_HIDDEN_FIELDS = {
+    'administrative.Neighborhood': {
+        'populationDate', 'onePersonHouseholds_pct', 'men', 'women',
+        'age0_15_pct', 'age15_25_pct', 'age25_45_pct', 'age45_65_pct', 'age65plus_pct',
+        'householdsWithChildren_pct', 'avgHouseholdSize',
+        'gasUse_m3', 'electricityUse_kWh', 'gasFreeDwellings_pct',
+        'socialAssistance', 'aowRecipients', 'carsPerHousehold', 'energyDataSource',
+        'last_updated',
+    },
+}
+
+
 def _popup_related_fields(model):
     """[(fk field, related field, property key, label)] configured for `model`."""
     out = []
@@ -120,8 +136,10 @@ def _field_meta_entry(field, label=None) -> dict:
 
 def _field_metadata(model) -> dict:
     """Return {field_name: {label, help_text, unit}} for simple (non-geometry)
-    fields, plus the related columns of POPUP_RELATED_FIELDS."""
+    fields, plus the related columns of POPUP_RELATED_FIELDS. Fields in
+    POPUP_HIDDEN_FIELDS get popup=False (Layers.js::_popupTable skips them)."""
     meta = {}
+    hidden = POPUP_HIDDEN_FIELDS.get(model._meta.label, set())
     for f in model._meta.get_fields():
         if f.many_to_many or f.one_to_many:
             continue
@@ -130,6 +148,8 @@ def _field_metadata(model) -> dict:
         if not hasattr(f, 'column'):
             continue
         meta[f.name] = _field_meta_entry(f)
+        if f.name in hidden:
+            meta[f.name]['popup'] = False
     for _fk, rel, key, label in _popup_related_fields(model):
         meta[key] = _field_meta_entry(rel, label)
     return meta
