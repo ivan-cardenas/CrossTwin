@@ -26,7 +26,7 @@ def _label(value):
     return f"{value:,.0f}"
 
 
-def line_chart(series, width=WIDTH, height=HEIGHT):
+def line_chart(series, width=WIDTH, height=HEIGHT, x_ticks=None):
     """
     Chart geometry for the series that have points, or None when none has.
 
@@ -34,7 +34,8 @@ def line_chart(series, width=WIDTH, height=HEIGHT):
     [{"key", "label", "path", "dots": [{"cx", "cy", "x", "y"}]}], "x_ticks":
     [{"x", "label"}], "y_ticks": [{"y", "label"}]}. The x axis is the years
     present (a single year is centred); the y axis starts at a round value below
-    the lowest point and ends at a round value above the highest.
+    the lowest point and ends at a round value above the highest. A series with
+    "line": False is drawn as dots only; `x_ticks` (values) replaces the default x labels.
     """
     series = [s for s in series if s.get("points")]
     if not series:
@@ -60,19 +61,21 @@ def line_chart(series, width=WIDTH, height=HEIGHT):
         coords = [(px(x), py(y)) for x, y in points]
         drawn.append({
             "key": s["key"], "label": s["label"],
-            "path": " ".join(f"{'M' if i == 0 else 'L'}{cx},{cy}" for i, (cx, cy) in enumerate(coords)) if len(coords) > 1 else "",
+            "path": " ".join(f"{'M' if i == 0 else 'L'}{cx},{cy}" for i, (cx, cy) in enumerate(coords))
+                    if len(coords) > 1 and s.get("line") is not False else "",
             # "dots": False draws the line only (a long extrapolation)
             "dots": [] if s.get("dots") is False else
                     [{"cx": cx, "cy": cy, "x": x, "y": _label(y)} for (cx, cy), (x, y) in zip(coords, points)],
         })
     y_ticks, value = [], y_min
     while value <= y_max + step / 2:
-        y_ticks.append({"y": py(value), "label": _label(value)})
+        y_ticks.append({"y": py(value), "label": _label(value) if step >= 1 else f"{value:,.{min(3, math.ceil(-math.log10(step)))}f}"})
         value += step
     every = max(1, math.ceil(len(xs) / 6))   # at most about six year labels
     return {
         "width": width, "height": height, "left": left, "right": right, "top": top, "bottom": bottom,
         "series": drawn,
-        "x_ticks": [{"x": px(x), "label": str(x)} for i, x in enumerate(xs) if i % every == 0],
+        "x_ticks": [{"x": px(x), "label": f"{x:g}"} for x in x_ticks if xs[0] <= x <= xs[-1]] if x_ticks is not None
+                   else [{"x": px(x), "label": f"{x:g}"} for i, x in enumerate(xs) if i % every == 0],
         "y_ticks": y_ticks,
     }

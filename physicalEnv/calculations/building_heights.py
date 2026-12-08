@@ -26,6 +26,12 @@ external_data.py::_heights_after_dsm), so the import order does not matter.
 Writes with bulk_update (no signals): the import runs inside
 deferred_cascades(), whose canyon refresh (Buildings -> Canyon_Aspect) runs
 after this and reads the new heights; the caller bumps the layer cache.
+
+Every other save of a building without a height (map editor, admin, a
+one-off save()) is measured before it is written, by the pre_save receiver
+physicalEnv.signals.building_height_from_dsm (height_from_dsm). Not a DAG
+edge: the measured, unpatched DSM is an input source like BAG, so there is
+no loop with Buildings -> DSM (which only patches the edited surface).
 """
 import logging
 
@@ -117,28 +123,58 @@ def fill_under_dsm(dsm):
     return len(filled)
 
 
+def height_from_dsm(building):
+    """
+    Height of one (possibly unsaved) building measured from the DSM, or None
+    (no footprint, no DSM over it, or nothing measurable). Writes nothing.
+    Used by physicalEnv.signals.building_height_from_dsm for single saves.
+    """
+    if building.geom is None or building.geom.empty:
+        return None
+    return next((h for _, h in measure([building])), None)
+
+
 def _fill(buildings):
     """fill_from_dsm's work; returns the buildings that got a height."""
+    todo = list(buildings.filter(height_m__isnull=True, geom__isnull=False).only("pk", "geom"))
+    if not todo:
+        return []
+    filled = []
+    for building, h in measure(todo):
+        building.height_m = h
+        filled.append(building)
+
+    if filled:
+        type(filled[0]).objects.bulk_update(filled, ["height_m"], batch_size=1000)
+    logger.info("Building heights: %d of %d buildings without a height measured from the DSM", len(filled), len(todo))
+    return filled
+
+
+def measure(buildings):
+    """
+    (building, height_m) for each building in the list `buildings` (with a
+    footprint) whose height the DSM gives; the others are left out. Reads
+    the DSM tile by tile; writes nothing.
+    """
     from .dsm_patches import GROUND_WINDOW_M, ground_grid
     from .svf import SVFError, load_dsm
     from .tree_heights import _covering, _dsm_extents
 
-    todo = list(buildings.filter(height_m__isnull=True, geom__isnull=False).only("pk", "geom"))
-    if not todo:
+    if not buildings:
         return []
     dsms = _dsm_extents()
     if not dsms:
-        logger.info("Building heights: no Digital Surface Model stored; %d buildings keep no height", len(todo))
+        logger.info("Building heights: no Digital Surface Model stored; %d buildings keep no height", len(buildings))
         return []
 
     tiles = {}
-    for building in todo:
+    for building in buildings:
         c = building.geom.centroid
         tiles.setdefault((c.x // TILE_M, c.y // TILE_M), []).append(building)
 
     # Half the ground window as halo, so the minimum filter sees real ground at the tile edge.
     pad = GROUND_WINDOW_M / 2
-    filled = []
+    measured = []
     for group in tiles.values():
         extents = [b.geom.extent for b in group]
         box = (min(e[0] for e in extents) - pad, min(e[1] for e in extents) - pad,
@@ -153,12 +189,6 @@ def _fill(buildings):
         except (SVFError, OSError, ValueError) as exc:
             logger.warning("Building heights: DSM %s unreadable around %s (%s)", dsm.pk, box, exc)
             continue
-        for building, h in zip(group, footprint_heights(surface, ground, labels, len(group))):
-            if h is not None:
-                building.height_m = h
-                filled.append(building)
-
-    if filled:
-        type(filled[0]).objects.bulk_update(filled, ["height_m"], batch_size=1000)
-    logger.info("Building heights: %d of %d buildings without a height measured from the DSM", len(filled), len(todo))
-    return filled
+        measured.extend((building, h) for building, h in
+                        zip(group, footprint_heights(surface, ground, labels, len(group))) if h is not None)
+    return measured

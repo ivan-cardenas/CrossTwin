@@ -304,6 +304,98 @@ def _land_cover_step(instance, step, action):
     _guarded(step, f"Urban-fabric buffer {action} for building {instance.pk}")
 
 
+_heights = threading.local()
+
+
+@contextmanager
+def deferred_building_heights():
+    """
+    Collect the buildings building_height_from_dsm would measure inside the
+    block and measure them once, tile by tile, when it ends
+    (building_heights.fill_from_dsm), instead of one DSM read per row; their
+    canyons are then rescheduled and the layer cache bumped. Registered in
+    importer/batching.py::deferred_cascades, entered last so it ends before
+    the canyon refresh, which then reads the new heights. Nested uses defer
+    to the outermost one. Nothing is measured if the block raises.
+    """
+    if getattr(_heights, "pending", None) is not None:
+        yield
+        return
+    _heights.pending = set()
+    try:
+        yield
+    except BaseException:
+        _heights.pending = None
+        raise
+    pending, _heights.pending = _heights.pending, None
+    _flush_building_heights(pending)
+
+
+def forget_deferred_building_heights(ids):
+    """Drop `ids` from the enclosing deferral: the caller (the WFS import) measured them itself."""
+    pending = getattr(_heights, "pending", None)
+    if pending is not None:
+        pending.difference_update(ids)
+
+
+def _flush_building_heights(pks):
+    if not pks:
+        return
+    from builtup.signals import schedule_footprints
+
+    from .calculations.building_heights import _fill
+
+    try:
+        filled = _fill(Building.objects.filter(pk__in=list(pks)))
+    except Exception:
+        logger.exception("Deferred building heights from the DSM failed; %d buildings keep none", len(pks))
+        return
+    if filled:
+        schedule_footprints([b.geom for b in filled])
+        bump_layer_version(Building)
+
+
+@receiver(pre_save, sender=Building, dispatch_uid="physicalEnv_building_height_from_dsm")
+def building_height_from_dsm(sender, instance, raw=False, update_fields=None, **kwargs):
+    """
+    A building saved without a height gets the one the DSM measured over its
+    footprint (building_heights.height_from_dsm: P70 roof - median ground),
+    before it is written, so the receivers after the save (Buildings ->
+    Canyon_Aspect, Buildings -> DSM, the editor journal) see it. A given
+    height always wins; without a DSM, or where the DSM shows nothing, the
+    height stays empty. Inside a bulk deferral (deferred_building_heights)
+    the building is only collected and measured when the block ends. Raw
+    saves (fixtures, Restore) are skipped, and so are update_fields saves
+    that do not write height_m. A failure never blocks the save.
+
+    Map-editor buildings (drawn: negative id; or any save inside
+    editor_change()) are never measured: the DSM shows the city at survey
+    time, so a what-if drawn over a demolished or replaced building would take
+    the old roof height. They keep their own height_m, else numberFloors x
+    STOREY_HEIGHT_M, standing on the ground (dsm_patches.building_height /
+    record_change).
+    """
+    from core.editing import is_editor_change
+
+    if raw or instance.height_m is not None or instance.geom is None:
+        return
+    if _is_editor_building(instance) or is_editor_change():
+        return
+    pending = getattr(_heights, "pending", None)
+    if pending is not None:
+        if instance.pk is not None:
+            pending.add(instance.pk)
+        return
+    if update_fields is not None and "height_m" not in update_fields:
+        return
+    from .calculations.building_heights import height_from_dsm
+
+    try:
+        instance.height_m = height_from_dsm(instance)
+    except Exception:
+        logger.exception("Height from the DSM failed for building %s; it keeps none", instance.pk)
+
+
 @receiver(pre_save, sender=Building, dispatch_uid="physicalEnv_building_presave")
 def building_presave(sender, instance, raw=False, **kwargs):
     """

@@ -129,7 +129,10 @@ RATE_LIMIT_ENABLED = _env_bool("RATE_LIMIT_ENABLED", True)   # core/ratelimit.py
 RATE_LIMIT_IP_HEADER = os.environ.get("RATE_LIMIT_IP_HEADER", "")   # behind a proxy, e.g. HTTP_X_FORWARDED_FOR
 RATE_LIMIT_TRUSTED_PROXIES = int(os.environ.get("RATE_LIMIT_TRUSTED_PROXIES", "1"))   # proxies of ours appending to it
 SECURE_CONTENT_TYPE_NOSNIFF = True  # X-Content-Type-Options: nosniff
-SECURE_REFERRER_POLICY = "no-referrer"
+# Not "no-referrer": under it browsers send `Origin: null` on every POST, which
+# fails Django's CSRF origin check ("null does not match any trusted origins").
+# "same-origin" keeps the Referer/Origin off cross-origin requests only.
+SECURE_REFERRER_POLICY = "same-origin"
 if _env_bool("SECURE_PROXY_SSL"):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 

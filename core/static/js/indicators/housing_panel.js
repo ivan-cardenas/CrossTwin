@@ -26,66 +26,76 @@
     if (tag)  { tag.textContent = z.label; tag.className = 'threshold-tag ' + z.cls; }
   }
 
-  const slider = document.getElementById('household-size-slider');
-  if (slider) {
-    applyZone(parseFloat(slider.value));
-    slider.addEventListener('input', e => applyZone(parseFloat(e.target.value)));
+  // Live read-outs of the sliders. The grid is swapped by htmx after every what-if, so the listeners are delegated
+  // once on the body (listeners on the elements themselves would be lost with the swap and the sliders would freeze).
+  const READOUTS = {
+    'household-size-slider': v => applyZone(v),
+    'alone-slider':          v => { const d = document.getElementById('alone-display'); if (d) d.textContent = v.toFixed(1); },
+    'hpi-year-slider':       v => { const d = document.getElementById('hpi-year-display'); if (d) d.textContent = String(v); },
+    'hpi-long-run-slider':   v => { const d = document.getElementById('hpi-long-run-display'); if (d) d.textContent = v.toFixed(2); },
+    'mortgage-rate-slider':  v => { const d = document.getElementById('mortgage-rate-display'); if (d) d.textContent = v.toFixed(2); },
+  };
+  function showReadouts() {
+    Object.entries(READOUTS).forEach(([id, show]) => {
+      const el = document.getElementById(id);
+      const v = el && parseFloat(el.value);
+      if (el && !isNaN(v)) show(v);
+    });
   }
 
-  // Residents-living-alone slider: live value read-out (the grid is recalculated by htmx)
-  const lonely = document.getElementById('alone-slider');
-  if (lonely) {
-    const show = v => {
-      const el = document.getElementById('alone-display');
-      if (el) el.textContent = v.toFixed(1);
-    };
-    lonely.addEventListener('input', e => show(parseFloat(e.target.value)));
+  // What-ifs that outlive a year change (never written): {query name: value} of the rate and the long-run growth
+  // while they differ from the year's default (data-default). Every housing panel request carries them, so the
+  // year slider, the map's scenario year and the other sliders combine; set back to the default, a value is dropped.
+  const WHATIF_SLIDERS = { 'mortgage-rate-slider': 'mortgage_rate', 'hpi-long-run-slider': 'hpi_long_run' };
+  window.HOUSING_WHATIF = window.HOUSING_WHATIF || {};
+  function rememberWhatIf(el) {
+    const name = WHATIF_SLIDERS[el.id];
+    if (!name) return;
+    const value = parseFloat(el.value), base = parseFloat(el.dataset.default);
+    if (isNaN(value) || (!isNaN(base) && Math.abs(value - base) < 0.005)) delete window.HOUSING_WHATIF[name];
+    else window.HOUSING_WHATIF[name] = value;
   }
 
   // House Price Index year = the scenario year: dragging previews it, releasing sets it for the whole map
-  // (setTime reloads the open panel, so the chart window and the modelled prices follow). A scenario change
-  // re-renders this card with the new year, which moves the slider. Standalone page: opens that year's URL.
-  (function () {
-    const el = document.getElementById('hpi-year-slider');
-    if (!el) return;
-    const show = () => {
-      const d = document.getElementById('hpi-year-display');
-      if (d) d.textContent = el.value;
-    };
-    el.addEventListener('input', show);
-    el.addEventListener('change', () => {
-      const year = parseInt(el.value, 10);
-      if (typeof window.setTime === 'function') window.setTime({ year });
-      else window.location.href = el.dataset.urlTemplate.replace('9999', String(year));
+  // (setTime reloads the open panel, with the what-ifs above). Standalone page: opens that year's URL with them.
+  function setYear(el) {
+    const year = parseInt(el.value, 10);
+    if (typeof window.setTime === 'function') { window.setTime({ year }); return; }
+    const query = new URLSearchParams(window.location.search);
+    Object.entries(window.HOUSING_WHATIF).forEach(([k, v]) => query.set(k, v));
+    const qs = query.toString();
+    window.location.href = el.dataset.urlTemplate.replace('9999', String(year)) + (qs ? '?' + qs : '');
+  }
+
+  if (!window._housingSliderListenersAttached) {
+    document.body.addEventListener('input', function (evt) {
+      const show = READOUTS[evt.target.id];
+      if (show) show(parseFloat(evt.target.value));
     });
-    show();
-  })();
-
-  // House Price Index long-run growth what-if (never written): live read-out; the grid is recalculated by htmx.
-  (function () {
-    const el = document.getElementById('hpi-long-run-slider');
-    if (!el) return;
-    const show = () => {
-      const d = document.getElementById('hpi-long-run-display');
-      const v = parseFloat(el.value);
-      if (d && !isNaN(v)) d.textContent = v.toFixed(2);
-    };
-    el.addEventListener('input', show);
-    show();
-  })();
-
-  // Mortgage-rate what-if (never written): live read-out; the slider starts at the historical rate of the year.
-  (function () {
-    const el = document.getElementById('mortgage-rate-slider');
-    if (!el) return;
-    const show = () => {
-      const d = document.getElementById('mortgage-rate-display');
-      const v = parseFloat(el.value);
-      if (d && !isNaN(v)) d.textContent = v.toFixed(2);
-    };
-    el.addEventListener('input', show);
-    show();
-  })();
+    document.body.addEventListener('change', function (evt) {
+      if (evt.target.id === 'hpi-year-slider') setYear(evt.target);
+      else rememberWhatIf(evt.target);
+    });
+    // "Reset": back to the year's default rate / growth, recalculated by the slider's own htmx request
+    document.body.addEventListener('click', function (evt) {
+      const btn = evt.target.closest('[data-whatif-reset]');
+      if (!btn) return;
+      const el = document.getElementById(btn.dataset.whatifReset);
+      if (!el || el.dataset.default === '') return;
+      el.value = el.dataset.default;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // Carry the remembered what-ifs into every housing panel/grid request that does not set them itself
+    document.body.addEventListener('htmx:configRequest', function (evt) {
+      if (!/^\/housing\/indicators\//.test(evt.detail.path || '')) return;
+      Object.entries(window.HOUSING_WHATIF).forEach(([k, v]) => {
+        if (!(k in evt.detail.parameters)) evt.detail.parameters[k] = v;
+      });
+    });
+    document.body.addEventListener('htmx:afterSwap', showReadouts);
+    window._housingSliderListenersAttached = true;
+  }
+  showReadouts();
 
   // Recalculate the indicator grid, so the modelled-price card shows what was just written.
   function refreshCard() {
@@ -103,7 +113,8 @@
     document.body.addEventListener('click', function (evt) {
       const btn = evt.target.closest('[data-price-model-url]');
       if (!btn) return;
-      const card = btn.closest('#modelled-price-card, #rental-card');
+      if (btn.dataset.priceModelConfirm && !window.confirm(btn.dataset.priceModelConfirm)) return;
+      const card = btn.closest('#modelled-price-card, #rental-card, #household-stress-card');
       const status = card && card.querySelector('.pm-status');
       const token = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1] || '';
       card.querySelectorAll('.pm-btn').forEach(b => { b.disabled = true; });
@@ -183,22 +194,8 @@
         if (txt) txt.textContent = Math.round(val) + '%';
         const displayEl = document.getElementById(id + '-txt');
         if (displayEl && display) displayEl.setAttribute('data-full', display);
-
-      } else if (id === 'gauge-afford') {
-        // Lower price-to-income multiple is better (affordable); 3 = ok, 5 = stretched, >5 = stressed
-        const circ   = 238.76;
-        const MAX    = 10;
-        const capped = Math.min(val, MAX);
-        let col;
-        if      (val <= 3) col = '#22c55e';
-        else if (val <= 5) col = '#f59e0b';
-        else               col = '#ef4444';
-        path.setAttribute('stroke', col);
-        requestAnimationFrame(() => {
-          path.style.strokeDashoffset = circ - (circ * capped / MAX);
-        });
-        if (txt) txt.textContent = val ? val.toFixed(1) : '–';
       }
+      // the price-to-income card is a server-rendered ruler (Demographia bands, chain.PTI_BANDS): no gauge to animate
     });
   };
 

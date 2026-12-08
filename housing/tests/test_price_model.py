@@ -144,13 +144,16 @@ class TermTests(SimpleTestCase):
 
 # ── the fit, on synthetic areas ──────────────────────────────────────
 
-def synthetic(n=10, seed=1, noise=0.02, form="linear", spatial=0.0, cities=True, collinear=False):
+def synthetic(n=10, seed=1, noise=0.02, form="linear", spatial=0.0, cities=True, collinear=False, landscape=False):
     """
     An n x n grid of 100 m square areas; ln price = known betas on two terms + controls + noise (+ a smooth field).
     The other candidate terms are made to be screened out: a near copy of the supermarket term (redundant), a pure
     noise term (no influence), a constant one (no variation); `collinear` adds a term that is a blend of the two real ones.
+    `landscape` adds the dwelling area and the surface variability (two more regressors: the clustered errors of a 10 x 10
+    grid with a handful of municipalities leave little power for the amenity terms, so the screening tests do without them).
     """
     rng = np.random.default_rng(seed)
+    extra = np.random.default_rng(seed + 1000)    # the area and the surface variability: a separate stream, the other draws stay as they were
     field = np.zeros((n, n))
     if spatial:
         e = rng.normal(0, 1, (n, n))
@@ -170,12 +173,15 @@ def synthetic(n=10, seed=1, noise=0.02, form="linear", spatial=0.0, cities=True,
             if collinear:
                 terms["bike:bus_stop"] = 0.5 * supermarket + 0.5 * station + rng.normal(0, 0.5)
             year, share, label = 1950 + rng.normal(0, 20), rng.uniform(0, 1), rng.uniform(3, 8)
-            ses, dist = rng.normal(0, 1), rng.uniform(0, 5)
+            ses = rng.normal(0, 1)
+            rng.uniform(0, 5)    # (the former distance draw, kept so the stream of the other draws is unchanged)
             rows.append({
                 "id": f"{i}-{j}", "city": (i // 4) * 2 + j // 4 if cities else 1,
                 "terms": terms, "weight": 100 + int(rng.integers(0, 50)),
                 "x": i * 100 + 50, "y": j * 100 + 50, "geom": box(i * 100, j * 100, i * 100 + 100, j * 100 + 100),
-                "buildingAge": 2024 - year, "apartmentShare": share, "energyLabel": label, "ses": ses, "distCentre_km": dist,
+                "buildingAge": 2024 - year, **chain.age_band_dummies(2024 - year),
+                "apartmentShare": share, "energyLabel": label, "ses": ses,
+                **({chain.DWELLING_AREA: extra.uniform(60, 140), chain.DSM_SD: extra.uniform(1, 5)} if landscape else {}),
                 "lnPrice": 8 + b_super * transform(supermarket) + b_station * transform(station) - 0.002 * (year - 1950)
                            + 0.1 * ses + field[i, j] + rng.normal(0, noise)})
     return rows
@@ -300,10 +306,13 @@ class HedonicFitTests(SimpleTestCase):
         self.assertIn("intercept", prediction)
 
     def test_without_controls_is_reported_beside(self):
-        fit = price_model.fit_hedonic(synthetic(), **FAST)
+        fit = price_model.fit_hedonic(synthetic(landscape=True), **FAST)
         self.assertIsNotNone(fit["screening"]["terms"][SUPERMARKET]["beta_no_controls"])
         self.assertIn(SUPERMARKET, fit["coefficientsNoControls"])
-        self.assertEqual(sorted(fit["spec"]["controls"]), sorted(c for c in price_model.CONTROLS if c != "rentalShare"))   # the rows carry no rental share
+        present = [c for c in price_model.CONTROLS if c != "rentalShare" and len({row[c] for row in synthetic(landscape=True) if c in row}) > 1]   # the rows carry no rental share; a band nobody is in is constant
+        self.assertEqual(sorted(fit["spec"]["controls"]), sorted(present))
+        self.assertIn(chain.DSM_SD, fit["spec"]["controls"])
+        self.assertIn(chain.DWELLING_AREA, fit["spec"]["controls"])
         self.assertEqual(fit["spec"]["errors"], "clustered by municipality")
 
     def test_a_form_that_is_logarithmic_is_picked(self):
@@ -322,7 +331,7 @@ class HedonicFitTests(SimpleTestCase):
         self.assertIsNone(fit["spatialLambda"])
 
     def test_an_injected_spatial_error_is_flagged_and_a_spatial_model_fitted(self):
-        fit = price_model.fit_hedonic(synthetic(spatial=0.08, noise=0.02), **FAST)
+        fit = price_model.fit_hedonic(synthetic(spatial=0.08, noise=0.02, n=14), **FAST)   # 14 x 14: the era bands cost degrees of freedom of the clustered errors
         self.assertLess(fit["moransP"], price_model.MORAN_ALPHA)
         self.assertGreater(fit["moransI"], 0.1)
         self.assertIsNotNone(fit["spatialLambda"])
@@ -334,8 +343,8 @@ class HedonicFitTests(SimpleTestCase):
         self.assertIn(SUPERMARKET, fit["termBetas"])
 
     def test_the_fit_is_deterministic(self):
-        first = price_model.fit_hedonic(synthetic(spatial=0.08), **FAST)
-        second = price_model.fit_hedonic(synthetic(spatial=0.08), **FAST)
+        first = price_model.fit_hedonic(synthetic(spatial=0.08, n=14), **FAST)
+        second = price_model.fit_hedonic(synthetic(spatial=0.08, n=14), **FAST)
         self.assertEqual((first["moransI"], first["moransP"], first["termBetas"], first["screening"]),
                          (second["moransI"], second["moransP"], second["termBetas"], second["screening"]))
 
@@ -712,18 +721,65 @@ class BuildingAgeTests(SimpleTestCase):
         self.assertEqual(chain.building_age(1970, 2026), 56)
         self.assertIsNone(chain.building_age(None, 2026))
 
-    def test_scenario_factor_ages_every_building_by_the_years_since_the_fit(self):
-        self.assertAlmostEqual(chain.age_price_factor(self.PRED, 2034, 2024), math.exp(-0.04))
-        self.assertEqual(chain.age_price_factor(self.PRED, 2024, 2024), 1.0)
-        self.assertEqual(chain.age_price_factor({"controls": {}}, 2034, 2024), 1.0)
-        self.assertEqual(chain.age_price_factor(self.PRED, None, 2024), 1.0)
+    def test_a_building_ages_by_its_own_construction_year(self):
+        factor = lambda cy, year, base=2024: chain.building_age_factor(self.PRED, cy, year, base)
+        self.assertAlmostEqual(factor(1970, 2034), math.exp(-0.04))
+        self.assertEqual(factor(1970, 2024), 1.0)                       # parity: the WOZ year is the stored price
+        self.assertEqual(factor(None, 2034), 1.0)                       # no year: the fit's mean age, which does not age
+        self.assertEqual(factor(1005, 2034), 1.0)                       # BAG placeholder
+        self.assertIsNone(factor(2040, 2034))                           # not built yet in the scenario year
+        self.assertEqual(chain.building_age_factor({"controls": {}}, 1970, 2034, 2024), 1.0)
+        self.assertEqual(factor(1970, None), 1.0)
 
-    def test_factor_matches_repricing_at_the_scenario_year(self):
+    def test_mean_factor_weights_the_groups_by_their_stored_prices_and_skips_unbuilt_ones(self):
+        groups = [(1970, 3000.0, 1), (None, 1000.0, 1), (2040, 9000.0, 3)]
+        expected = (3000.0 * math.exp(-0.04) + 1000.0) / 4000.0
+        self.assertAlmostEqual(chain.mean_age_factor(self.PRED, groups, 2034, 2024), expected)
+        self.assertEqual(chain.mean_age_factor(self.PRED, groups, 2024, 2024), 1.0)
+        self.assertEqual(chain.mean_age_factor(self.PRED, None, 2034, 2024), 1.0)
+
+    def test_mean_factor_equals_repricing_each_building_at_the_scenario_year(self):
         pred = {"form": "linear", "intercept": 7.0, "terms": {SUPERMARKET: 0.004}, "cities": {}, "smearing": 1.0,
                 "controls": {"buildingAge": -0.004}, "control_means": {"buildingAge": 50.0}}
-        at = lambda year: chain.modelled_price_per_sqm(
-            pred, {SUPERMARKET: 60.0}, {"buildingAge": chain.building_age(1970, year)}, None)
-        self.assertAlmostEqual(at(2024) * chain.age_price_factor(pred, 2040, 2024), at(2040))
+        price = lambda cy, year: chain.modelled_price_per_sqm(
+            pred, {SUPERMARKET: 60.0}, {"buildingAge": chain.building_age(cy, year)}, None)
+        years = [1930, 1970, 2005]
+        groups = [(cy, price(cy, 2024), 1) for cy in years]
+        scenario = sum(price(cy, 2040) for cy in years) / 3
+        stored = sum(price(cy, 2024) for cy in years) / 3
+        self.assertAlmostEqual(stored * chain.mean_age_factor(pred, groups, 2040, 2024), scenario)
+
+
+class ResidualBandTests(SimpleTestCase):
+    def test_bands_are_weighted_quantiles_with_their_mean_residual(self):
+        x = list(range(1, 41))
+        residual = [0.1 if v <= 20 else -0.1 for v in x]
+        bands = price_model.residual_bands(x, residual, [1.0] * 40, bands=4, min_areas=5)
+        self.assertEqual([b["n"] for b in bands], [10, 10, 10, 10])
+        self.assertEqual((bands[0]["lo"], bands[0]["hi"], bands[0]["x"]), (1, 10, 5.5))
+        self.assertEqual([b["residual"] for b in bands], [0.1, 0.1, -0.1, -0.1])
+
+    def test_equal_values_stay_in_one_band_and_thin_bands_are_dropped(self):
+        x = [0.0] * 30 + [1.0, 2.0, 3.0, 4.0]
+        bands = price_model.residual_bands(x, [0.0] * 34, [1.0] * 34, bands=4, min_areas=5)
+        self.assertEqual([(b["lo"], b["hi"], b["n"]) for b in bands], [(0, 0, 30)])
+
+    def test_partial_residual_point_sits_on_the_curve_plus_the_band_residual(self):
+        pred = {"form": "linear", "terms": {}, "controls": {"ses": 0.5}, "control_means": {"ses": 0.0}}
+        point = chain.partial_residual_points(pred, "ses", [{"x": 1.0, "residual": 0.1}])[0]
+        self.assertAlmostEqual(point[1], (math.exp(0.5 + 0.1) - 1) * 100)
+
+    def test_a_control_that_the_amenity_terms_explain_has_a_high_vif_and_correlation(self):
+        import pandas as pd
+        rng = np.random.default_rng(1)
+        a = rng.normal(size=200)
+        frame = pd.DataFrame({"walk__shop": a, "distCentre_km": -a + rng.normal(scale=0.1, size=200),
+                              "ses": rng.normal(size=200), "weight": np.ones(200)})
+        out = price_model.control_collinearity(frame, ["walk:shop"], ["distCentre_km", "ses"])
+        self.assertGreater(out["distCentre_km"]["vif"], 10)
+        self.assertGreater(abs(out["distCentre_km"]["max_corr"]), 0.9)
+        self.assertEqual(out["distCentre_km"]["max_corr_term"], "walk:shop")
+        self.assertLess(out["ses"]["vif"], 2)
 
 
 class ModelInputTests(TestCase):
@@ -871,10 +927,12 @@ class PostcodeFitTests(TestCase):
         self.assertAlmostEqual(row["apartmentShare"], 0.5)
         self.assertAlmostEqual(row["rentalShare"], 0.4)
         self.assertEqual(row["buildingAge"], 2023 - 1970)       # age in the WOZ year of the fit
+        self.assertEqual(row["ageBand_50_65"], 1.0)             # 53 years old
+        self.assertEqual(sum(row[name] for name in chain.AGE_BAND_CONTROLS), 1.0)
+        self.assertEqual(row[chain.DWELLING_AREA], 90.0)
         self.assertEqual(row["energyLabel"], price_model.ENERGY_ORDINAL["C"])
         self.assertEqual(row["ses"], 0.4)
-        far = next(r for r in rows if r["id"] == "7511AB")
-        self.assertAlmostEqual(far["distCentre_km"], 0.2, places=2)   # 200 m east of the municipal centroid
+        self.assertNotIn("distCentre_km", row)                  # screened out of the model
         self.assertEqual(excluded, [])
         self.assertEqual(len(price_rows), 2)
 
@@ -986,3 +1044,273 @@ class ControlRowsTests(SimpleTestCase):
     def test_a_fit_without_controls_lists_none_as_dropped(self):
         model = PriceModel(spec={"controls": [], "dropped_controls": list(price_model.CONTROLS), "controls_requested": False}, coefficients={})
         self.assertEqual(views._control_rows(model), ([], []))
+
+
+class ResponseCurveTests(SimpleTestCase):
+    """chain.response_curve: the stored equation drawn, one variable at a time."""
+
+    PREDICTION = {"form": "log1p", "terms": {"walk:supermarket": 0.5}, "controls": {"buildingAge": -0.004},
+                  "control_means": {"buildingAge": 40.0}}
+
+    def test_term_curve_is_zero_at_score_zero_and_bends_with_log1p(self):
+        curve = dict(chain.response_curve(self.PREDICTION, "walk:supermarket"))
+        self.assertEqual(curve[0], 0.0)
+        self.assertAlmostEqual(curve[100], (math.exp(0.5 * math.log1p(100)) - 1) * 100, places=6)
+        self.assertGreater(curve[10] - curve[0], curve[100] - curve[90])   # concave: log1p
+
+    def test_age_curve_is_zero_at_the_mean_age(self):
+        curve = dict(chain.response_curve(self.PREDICTION, "buildingAge"))
+        self.assertAlmostEqual(curve[40], 0.0, places=9)
+        self.assertAlmostEqual(curve[100], (math.exp(-0.004 * 60) - 1) * 100, places=6)
+
+    def test_unknown_variable_has_no_curve(self):
+        self.assertEqual(chain.response_curve(self.PREDICTION, "walk:park"), [])
+        self.assertEqual(chain.response_curve({}, "buildingAge"), [])
+        self.assertEqual(chain.response_curve(self.PREDICTION, "ses"), [])   # not in the fit
+
+    def test_every_control_of_the_fit_gets_a_curve_through_zero_at_its_mean(self):
+        prediction = {"form": "linear", "terms": {}, "controls": {"apartmentShare": 0.3, "energyLabel": 0.02, "ses": 0.1, "distCentre_km": -0.01},
+                      "control_means": {"apartmentShare": 0.5, "energyLabel": 5.0, "ses": 0.0, "distCentre_km": 6.0}}
+        for name in prediction["controls"]:
+            curve = chain.response_curve(prediction, name)
+            self.assertGreater(len(curve), 5, name)
+            self.assertTrue(any(abs(pct) < 1e-9 for _x, pct in curve), name)   # the mean lies on the grid
+
+
+# ── era bands of the building age ────────────────────────────────────
+
+class AgeBandTests(SimpleTestCase):
+    BANDS = {"ageBand_20_35": -0.01, "ageBand_35_50": -0.15, "ageBand_50_65": -0.14, "ageBand_65_85": -0.19, "ageBand_85_up": -0.28}
+    PRED = {"controls": BANDS, "control_means": {"ageBand_20_35": 0.1, "ageBand_35_50": 0.3, "ageBand_50_65": 0.1,
+                                                 "ageBand_65_85": 0.2, "ageBand_85_up": 0.3}}
+
+    def test_each_age_is_in_exactly_one_band_and_the_youngest_is_the_reference(self):
+        expect = {0: None, 19.9: None, 20: "ageBand_20_35", 34.9: "ageBand_20_35", 35: "ageBand_35_50", 64: "ageBand_50_65",
+                  65: "ageBand_65_85", 85: "ageBand_85_up", 163: "ageBand_85_up", -4: None}
+        for age, band in expect.items():
+            dummies = chain.age_band_dummies(age)
+            self.assertEqual(sum(dummies.values()), 0.0 if band is None else 1.0, age)
+            if band:
+                self.assertEqual(dummies[band], 1.0, age)
+
+    def test_no_age_gives_no_indicator_so_the_fit_mean_is_used(self):
+        self.assertEqual(set(chain.age_band_dummies(None).values()), {None})
+        controls = {"ageBand_20_35": 0.0}
+        self.assertEqual(chain.age_effect(self.PRED, None), None)
+        self.assertEqual(controls, {"ageBand_20_35": 0.0})
+
+    def test_the_age_effect_is_the_coefficient_of_the_band(self):
+        self.assertEqual(chain.age_effect(self.PRED, 10), 0.0)
+        self.assertEqual(chain.age_effect(self.PRED, 40), -0.15)
+        self.assertEqual(chain.age_effect(self.PRED, 120), -0.28)
+
+    def test_a_building_steps_down_when_it_crosses_into_an_older_band_and_not_inside_one(self):
+        factor = lambda cy, year: chain.building_age_factor(self.PRED, cy, year, 2024)
+        self.assertAlmostEqual(factor(1990, 2030), math.exp(-0.15 - (-0.01)))    # 34 -> 40 years
+        self.assertEqual(factor(1970, 2030), 1.0)                               # 54 -> 60, same band
+        self.assertEqual(factor(1985, 2028), 1.0)                               # 39 -> 43, same band
+
+    def test_the_curve_variable_is_the_age_not_its_indicators(self):
+        names = chain.curve_variables({**self.PRED, "controls": {**self.BANDS, "ses": 0.1}})
+        self.assertEqual(names, ["buildingAge", "ses"])
+        self.assertEqual(chain.curve_variables({"controls": {"buildingAge": -0.004}}), ["buildingAge"])   # a fit before the bands
+
+    def test_the_age_curve_is_a_step_against_the_mean_of_the_fit(self):
+        mean = sum(self.BANDS[b] * self.PRED["control_means"][b] for b in self.BANDS)
+        self.assertAlmostEqual(chain.response_effect(self.PRED, "buildingAge", 40), -0.15 - mean)
+        self.assertAlmostEqual(chain.response_effect(self.PRED, "buildingAge", 5), 0.0 - mean)
+        steps = dict(chain.response_curve(self.PRED, "buildingAge"))
+        self.assertGreater(steps[0], steps[100])                                # older is cheaper
+        self.assertEqual(steps[70], steps[80])                                  # flat inside the band
+
+    def test_an_equation_with_bands_prices_a_dwelling_by_its_band(self):
+        prediction = {"form": "linear", "intercept": 8.0, "terms": {SUPERMARKET: 0.0}, "cities": {}, "smearing": 1.0,
+                      "controls": self.BANDS, "control_means": self.PRED["control_means"]}
+        price = lambda age: chain.modelled_price_per_sqm(prediction, {SUPERMARKET: 50.0}, chain.age_band_dummies(age), None)
+        self.assertAlmostEqual(price(10), math.exp(8.0))
+        self.assertAlmostEqual(price(40), math.exp(8.0 - 0.15))
+        self.assertAlmostEqual(price(None), math.exp(8.0 + sum(self.BANDS[b] * self.PRED["control_means"][b] for b in self.BANDS)))
+
+
+# ── zonal statistic of the surface model ─────────────────────────────
+
+class ZonalStatisticTests(TestCase):
+    """7511AA (x 256900-257100) sits on a flat roof of height 3 m; 7511AB (x 257100-257300) on alternating 0 / 10 m columns (std 5 m)."""
+
+    def setUp(self):
+        import tempfile
+
+        import rasterio
+        from rasterio.transform import from_origin
+
+        from physicalEnv.models import DigitalSurfaceModel
+
+        self.city = make_city(id=153, cityName="Enschede", geom=make_polygon(257000.0, 470000.0, 2000))
+        self.hood = make_neighborhood(id="BU01530101", city=self.city, geom=make_polygon(257000.0, 470000.0, 1000))
+        self.building = Building.objects.create(id=1, buildingType="residential", usageFunction=DWELLING, constructionYear=1970,
+                                                energyLabel="C", geom=make_polygon(257000.0, 470000.0, 30))
+        Building.objects.create(id=2, buildingType="residential", usageFunction=DWELLING, constructionYear=1970,
+                                energyLabel="C", geom=make_polygon(257200.0, 470000.0, 30))
+        for code, x, building in (("7511AA", 257000.0, 1), ("7511AB", 257200.0, 2)):
+            Postcode6.objects.create(code=code, dataYear=2023, meanWOZ_EUR=360_000.0, dwellings=10, multiFamilyDwellings=5,
+                                     rental_pct=40.0, geom=make_polygon(x, 470000.0, 100))
+            for i in range(10):
+                Property.objects.create(name="p", grossArea=90.0, usageFunction=DWELLING, postalCode=code, building_id=building,
+                                        geom=Point(x + i, 470000.0, srid=SRID))
+        for building in (1, 2):
+            for mode in ("walk", "bike"):
+                Accessibility.objects.create(building_id=building, mode=mode, score=50.0, method="m1", distances={"supermarket": [NEAR_M]},
+                                             network_snapshot=datetime.date(2026, 11, 1), geom=Point(257000.0, 470000.0, srid=SRID))
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = f"{self.dir.name}/dsm.tif"
+        data = np.full((200, 400), 3.0, dtype="float32")
+        data[:, 200::2] = 10.0
+        data[:, 201::2] = 0.0
+        with rasterio.open(self.path, "w", driver="GTiff", height=200, width=400, count=1, dtype="float32", nodata=-9999.0,
+                           crs=f"EPSG:{SRID}", transform=from_origin(256900.0, 470100.0, 1.0, 1.0)) as dst:
+            dst.write(data, 1)
+        self.surface = DigitalSurfaceModel.objects.create(year=2026, source="PDOK test", cog_path=self.path,
+                                                           date=datetime.datetime(2026, 5, 1, tzinfo=datetime.timezone.utc))
+
+    def test_the_standard_deviation_is_the_population_std_of_the_cells_inside(self):
+        from housing.calculations import zonal
+
+        flat, mixed = zonal.zonal_std(self.path, [make_polygon(257000.0, 470000.0, 100)[0], make_polygon(257200.0, 470000.0, 100)[0]], SRID)
+        self.assertEqual(flat, (0.0, 200 * 200))
+        self.assertAlmostEqual(mixed[0], 5.0)
+        self.assertEqual(mixed[1], 200 * 200)
+
+    def test_cell_std_needs_enough_cells_and_ignores_non_finite_ones(self):
+        from housing.calculations import zonal
+
+        self.assertEqual(zonal.cell_std([1.0, 2.0, 3.0]), (None, 3))
+        values = [0.0, 10.0] * 100 + [float("nan"), float("inf")]
+        self.assertEqual(zonal.cell_std(values), (5.0, 200))
+
+    def test_an_area_outside_the_raster_or_with_too_few_cells_has_no_value(self):
+        from housing.calculations import zonal
+
+        outside, tiny = zonal.zonal_std(self.path, [make_polygon(260000.0, 470000.0, 100)[0], make_polygon(257000.0, 470000.0, 4)[0]], SRID)
+        self.assertEqual(outside, (None, 0))
+        self.assertEqual(tiny[0], None)
+
+    def test_a_raster_in_another_crs_gives_the_same_statistic(self):
+        import rasterio
+        from rasterio.warp import Resampling, calculate_default_transform, reproject
+
+        from housing.calculations import zonal
+
+        path = f"{self.dir.name}/dsm_3857.tif"
+        with rasterio.open(self.path) as src:
+            transform, width, height = calculate_default_transform(src.crs, "EPSG:3857", src.width, src.height, *src.bounds, resolution=0.5)
+            with rasterio.open(path, "w", driver="GTiff", height=height, width=width, count=1, dtype="float32", nodata=-9999.0,
+                               crs="EPSG:3857", transform=transform) as dst:
+                reproject(rasterio.band(src, 1), rasterio.band(dst, 1), resampling=Resampling.nearest)
+        flat, = zonal.zonal_std(path, [make_polygon(257000.0, 470000.0, 80)[0]], SRID)
+        self.assertAlmostEqual(flat[0], 0.0, places=3)
+        self.assertGreater(flat[1], 100)
+
+    def test_prepare_stores_the_statistic_with_its_source_and_method(self):
+        from housing.calculations import zonal
+
+        postcode_woz.prepare()
+        flat, mixed = (PostcodePrice.objects.get(postcode6=code) for code in ("7511AA", "7511AB"))
+        self.assertEqual(flat.dsmSd_m, 0.0)
+        self.assertAlmostEqual(mixed.dsmSd_m, 5.0)
+        self.assertEqual(mixed.dsmCells, 200 * 200)
+        self.assertIn("PDOK test 2026, 2026-05-01, dsm.tif", mixed.dsmSource)
+        self.assertEqual(mixed.dsmMethod, zonal.DSM_METHOD)
+
+    def test_the_statistic_is_not_recomputed_until_the_surface_model_changes(self):
+        from housing.calculations import zonal
+
+        postcode_woz.prepare()
+        with mock.patch.object(zonal, "zonal_std", wraps=zonal.zonal_std) as spy:
+            postcode_woz.prepare()
+            spy.assert_not_called()
+            from physicalEnv.models import DigitalSurfaceModel
+
+            DigitalSurfaceModel.objects.create(year=2027, source="PDOK test", cog_path=self.path)
+            postcode_woz.prepare()
+            spy.assert_called_once()
+        self.assertIn("2027", PostcodePrice.objects.get(postcode6="7511AB").dsmSource)
+
+    def test_an_area_no_surface_model_covers_is_stamped_without_a_value(self):
+        Postcode6.objects.filter(code="7511AB").update(geom=make_polygon(260000.0, 470000.0, 100))
+        postcode_woz.prepare()
+        row = PostcodePrice.objects.get(postcode6="7511AB")
+        self.assertIsNone(row.dsmSd_m)
+        self.assertEqual(row.dsmCells, 0)
+        self.assertTrue(row.dsmSource)
+
+    def test_without_a_surface_model_file_nothing_is_written(self):
+        from physicalEnv.models import DigitalSurfaceModel
+
+        DigitalSurfaceModel.objects.all().delete()
+        postcode_woz.prepare()
+        self.assertIsNone(PostcodePrice.objects.get(postcode6="7511AA").dsmSd_m)
+        self.assertEqual(PostcodePrice.objects.get(postcode6="7511AA").dsmSource, "")
+
+    def test_the_rows_of_the_fit_carry_the_surface_variability_and_the_dwelling_area(self):
+        postcode_woz.prepare()
+        rows, _price_rows, _excluded = price_model.build_rows(2023)
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(by_id["7511AA"][chain.DSM_SD], 0.0)
+        self.assertAlmostEqual(by_id["7511AB"][chain.DSM_SD], 5.0)
+        self.assertEqual(by_id["7511AB"][chain.DWELLING_AREA], 90.0)
+
+    def test_a_dwelling_takes_the_variability_of_its_area_and_its_own_area_kept_inside_the_fits_range(self):
+        postcode_woz.prepare()
+        prediction = {"form": "linear", "intercept": 7.0, "terms": {SUPERMARKET: 0.0}, "cities": {"153": 0.0}, "smearing": 1.0,
+                      "controls": {chain.DSM_SD: 0.05, chain.DWELLING_AREA: -0.002, "ageBand_50_65": -0.1},
+                      "control_means": {chain.DSM_SD: 0.0, chain.DWELLING_AREA: 0.0, "ageBand_50_65": 0.0},
+                      "control_ranges": {chain.DWELLING_AREA: [70.0, 80.0]}}
+        PriceModel.objects.create(n=100, wozYear=2023, form="linear", isActive=True, termBetas=prediction["terms"], prediction=prediction)
+        property_price.reprice()
+        home = Property.objects.filter(postalCode="7511AB").first()
+        expected = math.exp(7.0 + 0.05 * 5.0 - 0.002 * 80.0 - 0.1)       # 90 m2 is clipped to the fit's 80; 53 years old: 50-65 band
+        self.assertAlmostEqual(home.modelledPrice_EUR_per_sqm, round(expected, 2), places=1)
+        flat = Property.objects.filter(postalCode="7511AA").first()
+        self.assertAlmostEqual(flat.modelledPrice_EUR_per_sqm, round(math.exp(7.0 - 0.002 * 80.0 - 0.1), 2), places=1)
+
+    def test_dwelling_controls_ignore_an_area_outside_the_range_of_a_dwelling(self):
+        inputs = {"city": 153, "neighborhood": None, "apartmentShare": None, "rentalShare": None, "dsmSd": 2.0}
+        controls = property_price.dwelling_controls(inputs, (0.0, 0.0), (1970, "C"), {}, {}, ref_year=2023, area=5000.0,
+                                                    ranges={chain.DWELLING_AREA: [50.0, 150.0]})
+        self.assertIsNone(controls[chain.DWELLING_AREA])           # 5 000 m2 is no dwelling: the fit's mean is used
+        self.assertEqual(controls[chain.DSM_SD], 2.0)
+        self.assertEqual(controls["ageBand_50_65"], 1.0)
+        inside = property_price.dwelling_controls(inputs, (0.0, 0.0), (1970, "C"), {}, {}, ref_year=2023, area=200.0,
+                                                  ranges={chain.DWELLING_AREA: [50.0, 150.0]})
+        self.assertEqual(inside[chain.DWELLING_AREA], 150.0)
+
+
+class DeleteOldModelsTests(TestCase):
+    def _fit(self, active):
+        from housing.models import PriceModel
+        return PriceModel.objects.create(n=10, wozYear=2023, isActive=active)
+
+    def test_staff_deletes_all_but_the_active_fit(self):
+        from django.contrib.auth import get_user_model
+        from housing.models import PriceModel
+        old, new = self._fit(False), self._fit(True)
+        staff = get_user_model().objects.create_user("pm_staff", password="x", is_staff=True)
+        self.client.force_login(staff)
+        response = self.client.post("/housing/price-model/delete-old/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(PriceModel.objects.values_list("pk", flat=True)), [new.pk])
+
+    def test_non_staff_is_refused_and_nothing_is_deleted(self):
+        from housing.models import PriceModel
+        self._fit(False), self._fit(True)
+        self.assertEqual(self.client.post("/housing/price-model/delete-old/").status_code, 403)
+        self.assertEqual(PriceModel.objects.count(), 2)
+
+    def test_without_an_active_fit_nothing_is_deleted(self):
+        from django.contrib.auth import get_user_model
+        from housing.models import PriceModel
+        self._fit(False)
+        self.client.force_login(get_user_model().objects.create_user("pm_staff2", password="x", is_staff=True))
+        self.assertEqual(self.client.post("/housing/price-model/delete-old/").status_code, 409)
+        self.assertEqual(PriceModel.objects.count(), 1)

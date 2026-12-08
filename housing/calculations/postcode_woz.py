@@ -203,7 +203,8 @@ def prepare(year=None, refreeze=False):
     """
     Write (or refresh) one housing.PostcodePrice per postcode area of the statistics year: the CBS figures, the BAG
     mean area, the derived WOZ per m2, the neighborhood and municipality under it, and the accessibility baseline
-    (frozen once, or frozen again when `refreeze`). Returns the rows. Raises ValueError without postcode areas that have a mean WOZ value.
+    (frozen once, or frozen again when `refreeze`) and the variability of the digital surface model inside the area (zonal.py,
+    recomputed when the newest surface model changes). Returns the rows. Raises ValueError without postcode areas that have a mean WOZ value.
     """
     from administrative.models import Postcode6
 
@@ -236,4 +237,7 @@ def prepare(year=None, refreeze=False):
         row.save()
         rows.append(row)
     freeze_baselines(rows, overwrite=refreeze)
+    from . import zonal
+
+    zonal.refresh_dsm_variability(rows)
     return rows

@@ -11,7 +11,7 @@ from administrative.admin_units import cities_within, city_of, neighborhoods_wit
 from administrative.models import City, Province
 from builtup.models import Property, ZoningArea, Building
 from physicalEnv.hilucs import hilucs_q
-from . import chain, property_price
+from . import affordability, chain, property_price
 
 
 # -- Supply & Demand ---------------------------------------------------------
@@ -402,10 +402,7 @@ def calculate_mortgage_indicators(adminBund, year):
 
     # The slider's starting value is the historical national rate of the year (DNB), else the province's
     # recorded credit-supply rate.
-    yearly = (MortgageRate.objects.filter(**chain.MORTGAGE_HEADLINE).values('year')
-              .annotate(mean=Avg('ratePct')).order_by('year'))
-    rates = {r['year']: round(r['mean'], 2) for r in yearly}
-    historical, rate_year = chain.mortgage_rate_at(rates, year)
+    historical, rate_year = affordability.mortgage_rate(year)
     if historical is not None:
         rate, rate_source = historical, f"DNB {rate_year}"
     else:
@@ -679,7 +676,7 @@ def calculate_modelled_price(adminBund):
     level of the same dwellings and the active fit (housing.PriceModel). The card itself is
     views._build_indicators (association-based scenario, upper bound, not a forecast).
 
-    DAG edges:  Accessibility -> Property
+    DAG edges:  Accessibility -> Property (with the stored prices per construction year the dashboard ages)
     """
     from administrative.models import Postcode4, Postcode6
 
@@ -765,6 +762,7 @@ def calculate_affordability(adminBund, year):
             'avg_median_mortgage': None,
             'stress_distribution': {},
             'neighborhoods_reported': 0,
+            'records': [],
         }
 
     agg = records.aggregate(
@@ -774,7 +772,8 @@ def calculate_affordability(adminBund, year):
         avg_disposable=Avg('medianDisposableIncome'),
         avg_house_price=Avg('medianHousePrice'),
         avg_rent=Avg(Coalesce('rentUsed', 'medianRent')),
-        avg_mortgage=Avg('medianMortgage'),
+        avg_mortgage=Avg(Coalesce('mortgageUsed', 'medianMortgage')),
+        avg_burden=Avg('housingCostBurden_pct'),
         avg_renter_burden=Avg('renterBurden_pct'),
         avg_owner_burden=Avg('ownerBurden_pct'),
         count=Count('id'),
@@ -795,8 +794,52 @@ def calculate_affordability(adminBund, year):
         'avg_median_house_price': round(agg['avg_house_price'], 2) if agg['avg_house_price'] else None,
         'avg_median_rent': round(agg['avg_rent'], 2) if agg['avg_rent'] else None,
         'avg_median_mortgage': round(agg['avg_mortgage'], 2) if agg['avg_mortgage'] else None,
+        'avg_burden_pct': round(agg['avg_burden'], 1) if agg['avg_burden'] else None,
         'avg_renter_burden_pct': round(agg['avg_renter_burden'], 1) if agg['avg_renter_burden'] else None,
         'avg_owner_burden_pct': round(agg['avg_owner_burden'], 1) if agg['avg_owner_burden'] else None,
         'stress_distribution': stress_dist,
         'neighborhoods_reported': agg['count'] or 0,
+        'records': what_if_records(list(records)),
     }
+
+
+def calculate_households(adminBund):
+    """
+    The households of the unit's dwellings and the inputs of their affordability stress ({'households', 'areas'},
+    households.household_inputs): who is alone or a couple (housing.Household), the tenure and cost of each dwelling and the
+    income history of its neighborhood. Empty lists without households or imported incomes. Read-only.
+
+    DAG edges:  Household_Size      -> Property
+                Income_Expenses     -> Affordability_Stress
+    """
+    from . import households
+
+    ids = list(neighborhoods_within(adminBund).values_list('pk', flat=True))
+    found, areas = households.household_inputs(ids) if ids else ([], {})
+    return {'households': found, 'areas': areas}
+
+
+def what_if_records(records):
+    """
+    The inputs of each affordability record the mortgage-rate slider needs to recompute its burden and stress level
+    without writing (chain.what_if_affordability): income, the rent and mortgage the record used, the house price
+    and the shares and factors of its burden. Records without a house price or a rate keep their stored payment.
+    """
+    from administrative.models import Neighborhood
+
+    cities = dict(Neighborhood.objects.filter(pk__in=[r.neighborhood_id for r in records])
+                  .values_list('pk', 'district__city_id'))
+    profiles = {p.neighborhood_id: p for p in
+                NeighborhoodSocialProfile.objects.filter(neighborhood_id__in=cities)}
+    rows = []
+    for record in records:
+        profile = profiles.get(record.neighborhood_id)
+        share = record.rentalShareUsed
+        rows.append({
+            'income': record.medianIncome, 'rent': record.rentUsed, 'mortgage': record.mortgageUsed,
+            'house_price': record.medianHousePrice, 'term': chain.MORTGAGE_DEFAULT_TERM_YEARS,
+            'share': share, 'ses': profile.socioEconomicStatus if profile else None,
+            'factors': affordability.tenure_factors(cities.get(record.neighborhood_id), record.year, share),
+            'level': record.affordabilityStressLevel,
+        })
+    return rows

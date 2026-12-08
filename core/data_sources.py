@@ -42,6 +42,17 @@ OTHER_SOURCES = [
      "importer/cbs_woz.py (CBS_WOZ_<year> entries) -> housing.WOZValue",
      "Mean WOZ value of the dwellings (x 1 000 EUR) and the dwelling stock; "
      "no value below 20 dwellings. Column keys differ per table year."),
+    ("CBS Kerncijfers wijken en buurten 2019-2024 (household income per buurt)", "Statistics Netherlands (CBS)",
+     "https://opendata.cbs.nl/ODataApi/OData/{84583NED,84799NED,85039NED,85318NED,85618NED,85984NED}/TypedDataSet",
+     "importer/cbs_income.py (CBS_Income_<year> entries) -> housing.HousingAffordability.medianIncome",
+     "Mean standardised disposable household income (x 1 000 EUR) and the shares of households in the national 40 % lowest and 20 % highest "
+     "income; CBS has no median household income per buurt, and withholds small buurten. Column keys differ per table year."),
+    ("CBS StatLine 83739NED: Welvaart van huishoudens; kerncijfers (income by 10 % group)", "Statistics Netherlands (CBS)",
+     "https://opendata.cbs.nl/ODataApi/OData/83739NED/TypedDataSet",
+     "importer/cbs_income_classes.py (CBS_Income_Classes) -> housing.IncomeClassMean; housing/calculations/households.py",
+     "National mean standardised disposable income of each decile of the households, yearly: the class means that spread a neighborhood's households around its mean. "
+     "The CBS equivalence factors of the household stress are from CBS, Materiele welvaart in Nederland 2020, annex A (table A.1), "
+     "https://longreads.cbs.nl/materiele-welvaart-in-nederland-2020/bijlagen."),
     ("CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality)", "Statistics Netherlands (CBS)",
      "https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet",
      "importer/cbs_woonlasten.py (CBS_Housing_Costs) -> housing.RentLevel, housing.TenureIncome; housing/calculations/tenure.py",
@@ -179,6 +190,10 @@ REFERENCES = [
      "it sets the moderate/high bands of the affordability stress level. The SES weight (10 % of the burden per SD of the "
      "CBS socio-economic status score) is a modelling assumption, not a cited coefficient.",
      "housing/calculations/chain.py::BURDEN_MODERATE, BURDEN_HIGH, SES_WEIGHT"),
+    ("Demographia Median Multiple", "Demographia, *International Housing Affordability* (2023 edition): the Median "
+     "Multiple (median house price / median household income) and its categories affordable <= 3.0, moderately "
+     "unaffordable 3.1-4.0, seriously unaffordable 4.1-5.0, severely unaffordable >= 5.1.",
+     "housing/calculations/chain.py::price_to_income, PTI_BANDS"),
     ("Eurostat DEGURBA 2021", "Eurostat (2021). *Applying the Degree of Urbanisation: a methodological manual*.",
      "builtup/calculations/degurba.py"),
 ]

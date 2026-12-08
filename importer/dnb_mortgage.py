@@ -70,6 +70,11 @@ def load_rows(rows):
         if changed:
             MortgageRate.objects.bulk_update(changed, ["ratePct"], batch_size=BATCH)
         created, updated = len(new), len(changed)
+    if created or updated:
+        # bulk writes send no signals: the median mortgage of the affordability records follows the rate
+        from housing.signals import refresh_mortgage_affordability
+
+        refresh_mortgage_affordability()
     return created, updated
 
 

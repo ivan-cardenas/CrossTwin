@@ -39,8 +39,8 @@ from core.cache import bump_layer_version
 from administrative.models import Neighborhood
 
 from .models import (
-    HouseholdSize, HousingAffordability, HousingProject, HousingSupplyDemand,
-    NeighborhoodSocialProfile, Rentals, ResidentialProperty,
+    HouseholdSize, HousingAffordability, HousingProject, HousingSupplyDemand, MortgageRate,
+    NeighborhoodSocialProfile, Rentals, ResidentialProperty, WOZValue,
 )
 
 logger = logging.getLogger(__name__)
@@ -241,8 +241,60 @@ def social_profile_changed(sender, instance, raw=False, **kwargs):
 
     DAG edge: Social_Profile -> Affordability_Stress
     """
+    if raw:
+        return
+    _refresh_neighborhood_affordability(instance.neighborhood_id)
+    # a record without its own rental share uses the mean of the other profiles, which just changed
+    from .calculations import affordability
+
+    for neighborhood_id in (HousingAffordability.objects.filter(rentalShareSource=affordability.SHARE_FROM_OTHERS)
+                            .exclude(neighborhood_id=instance.neighborhood_id)
+                            .values_list("neighborhood_id", flat=True).distinct()):
+        _refresh_neighborhood_affordability(neighborhood_id)
+
+
+# ── house price and mortgage rate -> the median mortgage ─────────────
+
+@receiver(post_save, sender=WOZValue, dispatch_uid="housing_woz_saved")
+@receiver(post_delete, sender=WOZValue, dispatch_uid="housing_woz_deleted")
+def woz_changed(sender, instance, raw=False, **kwargs):
+    """
+    The median house price of an affordability record is the neighborhood's WOZ value, and the mortgage payment
+    is an annuity on it: a changed WOZ value re-derives the neighborhood's records.
+
+    DAG edge: Property -> Mortgage
+    """
     if not raw:
         _refresh_neighborhood_affordability(instance.neighborhood_id)
+
+
+def refresh_mortgage_affordability(from_year=None):
+    """
+    Re-save the affordability records of `from_year` and later (all when None), whose mortgage payment follows the
+    DNB rate of the latest year not after their own. The DNB import writes with bulk_create and calls this itself.
+
+    DAG edge: Central_Bank -> Mortgage
+    """
+    records = HousingAffordability.objects.all()
+    if from_year is not None:
+        records = records.filter(year__gte=from_year)
+    for neighborhood_id in records.values_list("neighborhood_id", flat=True).distinct():
+        _refresh_neighborhood_affordability(neighborhood_id)
+
+
+@receiver(post_save, sender=MortgageRate, dispatch_uid="housing_mortgage_rate_saved")
+@receiver(post_delete, sender=MortgageRate, dispatch_uid="housing_mortgage_rate_deleted")
+def mortgage_rate_changed(sender, instance, raw=False, **kwargs):
+    """
+    Only the headline series (chain.MORTGAGE_HEADLINE) is the rate of the median mortgage.
+
+    DAG edge: Central_Bank -> Mortgage
+    """
+    from .calculations import chain
+
+    if raw or any(getattr(instance, name) != value for name, value in chain.MORTGAGE_HEADLINE.items()):
+        return
+    refresh_mortgage_affordability(instance.year)
 
 
 # -- accessibility -> modelled price --------------------------------------

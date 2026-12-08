@@ -17,7 +17,7 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [x] `City.popGrowthRate` — now derived in `City.save()` from `population.annual_growth_rate()` (CBS compound annual growth rate over the city's imported projection years)
 - [x] Population curve moves with change, it should be a static curve for bounds and the change can move, the bounds work as comparative 
 - [x] `urbanizationRate` — now the growth of the Degree of Urbanisation urban area (classes 21–30, 100 m grid) between stored CrossTwin population years (`builtup.Urbanisation`, mirrored to `City.urbanizationRate`). GHSL GHS-SMOD / GHS-POP epochs are importable as reference layers only (scales do not match), never used in the rate. `docs/DEGREE_OF_URBANISATION.md`
-- [ ] Second population year: the rate needs two stored years (import a newer CBS neighborhood population, then rebuild from the map card)
+
 - [x] Housing demand depends on the projected population — `HousingSupplyDemand.demand_units` is derived in `save()` (baseline population ÷ CBS persons per home, `housing/calculations/chain.py`) and refreshed by `housing/signals.py` when the city population, the median `PopulationProjection` or the `HouseholdSize` changes (see builtup / housing)
 - [x] `urban_area` — now cascades Neighborhood → District → City → Province via `administrative/signals.py::_recompute_population()` (generalized to also sum `urban_area`), sourced at the Neighborhood level from `physicalEnv.LandCoverVector` spatial intersection area (`physicalEnv/signals.py`)
 - [x] `Urbanization` node removed from `core/DAG.dot` (2026-11-10, `docs/DAG_REVISIONS.md`): urbanisation is measured as the State node `Degree_Urbanisation` (`Total_Population/Buildings/LandCover -> Degree_Urbanisation`, implemented) and the growth chain is explicit: `New_Units -> Buildings -> Streets -> LandCover -> CityArea` (`Buildings -> LandCover` and `LandCover -> CityArea` implemented; `Buildings -> Streets` flipped to `Streets -> Buildings` on 2026-11-12)
@@ -67,7 +67,7 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [ ] House prices, first real run (Phase 3 of `docs/ACCESSIBILITY_PLAN.md`): `housing.WOZValue` and `CBS_WOZ_2024` still need a run on Delft (NVM was removed 2026-11-27).
 - [ ] `Zoning_Status -> Property` — `Property` has no `save()` logic
 - [ ] `Property -> House_Price_Index/Mortgage` — `Mortgage`/`HousePriceIndex` `calculations.py` functions only average pre-existing stored values
-- [ ] `Rent/Mortgage/Water_Tariff_Afford -> Income_Expenses` — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` are typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
+- [ ] `Water_Tariff_Afford -> Income_Expenses` (rent and mortgage are derived since 2026-12-07; the income is imported from CBS as the mean standardised disposable income, not a median) — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` were typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
 - [ ] Validate the affordability-stress parameters (`housing/calculations/chain.py`): 30/40 % bands on gross income (Eurostat uses disposable income) and the `SES_WEIGHT` = 10 %/SD, which is a calibration assumption without a published coefficient; run a sensitivity check
 - [ ] `Credit_Supply -> Mortgage` — unimplemented
 - [ ] No `NumberUsers` model — `NumberUsers -> Water_Tariff_Afford` unimplemented (`MeteredResidential.userAffordability_PCT` is a flat input)
@@ -75,7 +75,7 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [ ] `New_Units -> Housing_Supply` is partial — completed projects are counted on the dashboard but never added to `HousingSupplyDemand.supply_units` (see the supply derivation item above)
 - [ ] `Housing_Supply -> Property`, `Property -> Rent`, `Property -> Affordability_Stress`, `Mortgage -> Affordability_Stress` (direct edge) — `calculate_property_indicators()` / `calculate_rent_indicators()` only average stored `Property` / `Rentals` fields; no `save()` derives rent or stress from property values
 - [ ] `Central_Bank -> Mortgage` — `calculate_mortgage_indicators()` shows `CentralBankPolicy` next to averaged `Mortgage` rows; no payment is derived from the policy rate / LTV / LTI limits (same situation as `Credit_Supply -> Mortgage`)
- - [ ] `Buildings` can get height value from DSM. This needs to be incorporated in the model save() function if  the DSM exists.
+- [x] `Buildings` can get height value from DSM — every save without a height is measured from the DSM (`physicalEnv/signals.py::building_height_from_dsm`, a `pre_save` receiver: builtup may not import physicalEnv; `building_heights.height_from_dsm`), collected and measured once per `deferred_cascades()` block in bulk writes; map-editor buildings are never measured (a what-if over a replaced building would take the old roof), they keep their own height / floors × 3 m above the ground; imports already filled it (`_fill_building_heights`, `fill_under_dsm`)
 
 ## watersupply
 

@@ -53,8 +53,9 @@ MIN_DWELLING_AREA_SQM = MIN_VERBLIJFSGEBIED_M2
 
 # Housing-cost burden bands, share of income. 40 % is the Eurostat "housing cost
 # overburden" threshold (EU-SILC, share of disposable income); 30 % is the common
-# affordability rule of thumb (Nibud / OECD). Both are applied to gross median
-# income, which understates the burden against Eurostat's disposable income.
+# affordability rule of thumb (Nibud / OECD). Both are applied to the record's
+# `medianIncome`; the CBS import fills it with the mean standardised DISPOSABLE
+# household income (HousingAffordability.incomeSource), typed values are gross.
 BURDEN_MODERATE = 0.30
 BURDEN_HIGH = 0.40
 
@@ -576,6 +577,414 @@ def annuity_payment(loan, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS):
     return loan / n if r == 0 else loan * r / (1.0 - (1.0 + r) ** -n)
 
 
+# ── Median mortgage payment of a neighborhood (the affordability burden's owner cost) ──
+#
+#   loan    = MORTGAGE_LTV x median house price (the neighborhood's mean WOZ value)
+#   payment = annuity_payment(loan, rate, term)    rate = the year's DNB new-business rate (the dashboard slider)
+
+# Loan-to-value of the median home. 100 % is the legal maximum for a Dutch mortgage on market value since 1 January
+# 2018 (Rijksoverheid); a lower value models a down payment. Not measured: a calibration parameter.
+MORTGAGE_LTV = 1.0
+MORTGAGE_PAYMENT_METHOD = "annuity on LTV x WOZ value, DNB new-business rate of the year (v1)"
+
+
+def median_mortgage(house_price, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS, ltv=MORTGAGE_LTV):
+    """
+    Monthly mortgage payment on the neighborhood's median home, EUR: an annuity on `ltv` x the house price at the
+    yearly rate. None without a price or a rate (the caller keeps the stored value).
+
+    DAG edges: Property -> Mortgage
+               Central_Bank -> Mortgage
+    """
+    if not house_price or house_price <= 0 or rate_pct is None:
+        return None
+    payment = annuity_payment(house_price * ltv, rate_pct, term_years)
+    return round(payment, 2) if payment else None
+
+
+def mean_rental_share(other_shares):
+    """Mean rental share (%, 0-100) of the other neighborhoods' records; None without any."""
+    shares = [s for s in other_shares if s is not None]
+    return sum(shares) / len(shares) if shares else None
+
+
+def affordability_burdens(income, rent, mortgage, rental_share_pct, socio_economic_status, factors):
+    """
+    The stored equation of HousingAffordability.save(), once, for the record and for the dashboard's rate slider:
+    {'burden', 'renter', 'owner', 'split', 'level'} (shares of the income, 0.3 = 30 %). The burden is the
+    tenure-split one (tenure_burdens) when `factors` and both costs exist, else the blended one
+    (housing_cost_burden of monthly_housing_cost); the level is None without a burden.
+
+    DAG edges: Income_Expenses -> Affordability_Stress
+               Mortgage        -> Affordability_Stress
+               Social_Profile  -> Affordability_Stress
+    """
+    renter, owner, split = tenure_burdens(rent, mortgage, income, rental_share_pct, factors)
+    burden = split if split is not None else housing_cost_burden(
+        monthly_housing_cost(rent, mortgage, rental_share_pct), income)
+    return {'burden': burden, 'renter': renter, 'owner': owner, 'split': split is not None,
+            'level': affordability_stress_level(burden, socio_economic_status)}
+
+
+def what_if_affordability(records, rate_pct):
+    """
+    The affordability of `records` (calculate_affordability()['records']) at the mortgage rate `rate_pct` (the
+    dashboard slider; nothing is written): the mortgage payment of each is median_mortgage at that rate (the stored
+    payment when it has no house price) and its burden and level follow from affordability_burdens. A record whose
+    inputs give no level keeps its stored one. Returns {'stress_distribution', 'avg_mortgage', 'avg_burden_pct',
+    'avg_renter_burden_pct', 'avg_owner_burden_pct'}; averages are None without values.
+
+    DAG edges: Mortgage -> Affordability_Stress
+               Mortgage -> Income_Expenses
+    """
+    distribution = {'low': 0, 'moderate': 0, 'high': 0}
+    mortgages, burdens, renters, owners = [], [], [], []
+    for r in records:
+        payment = median_mortgage(r['house_price'], rate_pct, r.get('term') or MORTGAGE_DEFAULT_TERM_YEARS)
+        mortgage = payment if payment is not None else r['mortgage']
+        result = affordability_burdens(r['income'], r['rent'], mortgage, r['share'], r['ses'], r['factors'])
+        level = result['level'] or r.get('level')
+        if level in distribution:
+            distribution[level] += 1
+        for values, value in ((mortgages, mortgage), (burdens, result['burden']),
+                              (renters, result['renter']), (owners, result['owner'])):
+            if value is not None:
+                values.append(value)
+
+    def mean(values, scale=1.0, places=1):
+        return round(sum(values) / len(values) * scale, places) if values else None
+
+    return {'stress_distribution': distribution, 'avg_mortgage': mean(mortgages, places=2),
+            'avg_burden_pct': mean(burdens, 100), 'avg_renter_burden_pct': mean(renters, 100),
+            'avg_owner_burden_pct': mean(owners, 100)}
+
+
+# ── Households: composition, income and stress per dwelling ─────────────────────
+#
+#   persons   one-person at the neighborhood's CBS share of households, else a couple with children
+#   class     low / middle / high income class (national 40 % / 40 % / 20 %), a seeded draw at the neighborhood's CBS shares
+#   scale     = CBS equivalence factor of the adults and children (table A.1; sqrt(adults + 0.8 children) outside it)
+#   income_y  = standardised income of the neighborhood in year y x class factor x scale x tenure factor
+#   cost      = rent x rent index (renters)  |  annuity on price x price index at the rate (owners)
+#   burden    = 12 x cost / income_y ;  level = affordability_stress_level(burden, SES)
+#
+# The standardised income is the CBS "gestandaardiseerd inkomen" (HousingAffordability.medianIncome of an imported
+# record): the household's disposable income corrected for its size and make-up. Multiplying by the scale gives the
+# income of the household itself, so a couple with no children has 1.37 times the income of a person alone, not twice.
+# The class factor spreads the households of a neighborhood around its mean (class_factors keeps the mean).
+
+HOUSEHOLD_SEED = 1      # default seed of the composition draw; stored with every household
+HOUSEHOLD_METHOD = "seeded draw per neighborhood: one-person at the CBS share of households, else a couple with children at the municipality's mean multi-person size (v1)"
+ADULTS_MULTI = 2        # a multi-person household is a couple; single parents and shared homes are not distinguished (CBS gives no split per buurt)
+# CBS equivalence factors (CBS, Materiele welvaart in Nederland 2020, annex A, table A.1: empirical, from the Budgetonderzoek
+# 1995-2000; https://longreads.cbs.nl/materiele-welvaart-in-nederland-2020/bijlagen). {(adults, children under 18): factor};
+# outside the table CBS uses E = sqrt(adults + 0.8 children), which reproduces its cells for three and four adults.
+CBS_EQUIVALENCE = {
+    (1, 0): 1.00, (1, 1): 1.33, (1, 2): 1.51, (1, 3): 1.76, (1, 4): 1.95,
+    (2, 0): 1.37, (2, 1): 1.67, (2, 2): 1.88, (2, 3): 2.06, (2, 4): 2.28,
+    (3, 0): 1.73, (3, 1): 1.95, (3, 2): 2.14, (3, 3): 2.32, (3, 4): 2.49,
+    (4, 0): 2.00, (4, 1): 2.19, (4, 2): 2.37, (4, 3): 2.53, (4, 4): 2.68,
+}
+CBS_EQUIVALENCE_CHILD_WEIGHT = 0.8
+EQUIVALENCE_SOURCE = "CBS equivalence factors (Materiele welvaart in Nederland 2020, table A.1)"
+
+
+def equivalence_scale(adults, children):
+    """CBS equivalence factor of a household: its disposable income / its standardised income (1 for a person alone)."""
+    import math
+
+    adults, children = max(adults, 1), max(children, 0)
+    if (adults, children) in CBS_EQUIVALENCE:
+        return CBS_EQUIVALENCE[(adults, children)]
+    return math.sqrt(adults + CBS_EQUIVALENCE_CHILD_WEIGHT * children)
+
+
+# Income classes: the households of a neighborhood are the national bottom 40 %, middle 40 % or top 20 % of the disposable
+# household income (CBS Kerncijfers wijken en buurten: shares k_40HuishoudensMetLaagsteInkomen / k_20HuishoudensMetHoogsteInkomen).
+# The class means are the national means of the standardised income of the deciles (CBS 83739NED; low = deciles 1-4,
+# middle = 5-8, high = 9-10). The CBS shares are classed by household income and the means by standardised income: an
+# approximation. A class is drawn independently of the household's make-up.
+INCOME_CLASSES = ("low", "middle", "high")
+CLASS_DECILES = {"low": (1, 2, 3, 4), "middle": (5, 6, 7, 8), "high": (9, 10)}
+
+
+def class_means(decile_means):
+    """{class: national mean standardised income} from {decile 1-10: mean}; None without all ten deciles."""
+    if not decile_means or any(decile_means.get(d) is None for d in range(1, 11)):
+        return None
+    return {name: sum(decile_means[d] for d in deciles) / len(deciles) for name, deciles in CLASS_DECILES.items()}
+
+
+def class_shares(low_pct, high_pct):
+    """{class: share 0-1} of a neighborhood from the % of its households in the national low 40 % and top 20 %; None without both."""
+    if low_pct is None or high_pct is None:
+        return None
+    low, high = min(max(low_pct, 0.0), 100.0) / 100.0, min(max(high_pct, 0.0), 100.0) / 100.0
+    if low + high > 1.0:
+        low, high = low / (low + high), high / (low + high)
+    return {"low": low, "middle": 1.0 - low - high, "high": high}
+
+
+def class_factors(shares, means):
+    """
+    {class: factor} on the neighborhood's standardised income: the class mean over the national mean, rescaled so that
+    the share-weighted mean of the factors is 1 (the spread redistributes the neighborhood's mean income, it does not change
+    it). None without shares or means.
+    """
+    if not shares or not means:
+        return None
+    national = sum(means[n] * len(CLASS_DECILES[n]) for n in means) / 10.0
+    relative = {name: means[name] / national for name in means}
+    scale = sum(shares[name] * relative[name] for name in relative)
+    return {name: relative[name] / scale for name in relative} if scale > 0 else None
+
+
+def draw_income_classes(pks, shares, seed, key):
+    """{dwelling pk: class} of the dwellings `pks` of one neighborhood: a seeded draw, as many low and high as the shares say (rounding as in rented_count)."""
+    import random
+
+    if not shares:
+        return {}
+    ordered = sorted(pks)
+    rng = random.Random(f"{seed}:income-class:{key}")
+    low = rented_count(len(ordered), shares["low"] * 100.0, rng)
+    high = min(rented_count(len(ordered), shares["high"] * 100.0, rng), len(ordered) - low)
+    order = rng.sample(ordered, len(ordered))
+    low_set, high_set = set(order[:low]), set(order[low:low + high])
+    return {pk: "low" if pk in low_set else "high" if pk in high_set else "middle" for pk in ordered}
+
+
+def draw_households(pks, one_person_pct, multi_size, seed, key):
+    """
+    {dwelling pk: (adults, children)} of the dwellings `pks` of one area (`key` = its neighborhood id), a seeded draw:
+    as many one-person households as `one_person_pct` (% of households) says, all others a couple whose children are
+    drawn so that the mean household size is `multi_size` (floor, with the fraction rounded up by a draw: no bias over
+    many households). None without a share; a missing `multi_size` gives childless couples.
+    """
+    import random
+
+    if one_person_pct is None:
+        return None
+    ordered = sorted(pks)
+    rng = random.Random(f"{seed}:household:{key}")
+    alone = set(rng.sample(ordered, rented_count(len(ordered), one_person_pct, rng)))
+    mean_children = max((multi_size or ADULTS_MULTI) - ADULTS_MULTI, 0.0)
+    whole = int(mean_children)
+    drawn = {}
+    for pk in ordered:
+        if pk in alone:
+            drawn[pk] = (1, 0)
+        else:
+            drawn[pk] = (ADULTS_MULTI, whole + (1 if rng.random() < mean_children - whole else 0))
+    return drawn
+
+
+# Income projection: the trend of the neighborhood's own history, shrunk toward the municipality's median trend.
+INCOME_TREND_MIN_YEARS = 3          # fewer observed years give no trend: the last value is held
+INCOME_SHRINK_YEARS = 6             # weight of the own trend = n / (n + 6): six years count half. A calibration parameter
+INCOME_GROWTH_MIN, INCOME_GROWTH_MAX = -2.0, 6.0   # % per year, clamp of the projected growth
+INCOME_METHOD = "log-linear trend of the CBS history, shrunk toward the municipality's median trend, clamped (v1)"
+
+
+def income_growth(series):
+    """
+    (growth % per year, R2, n) of the log-linear least-squares trend of [(year, income)] with at least
+    INCOME_TREND_MIN_YEARS positive values; (None, None, n) otherwise.
+    """
+    import math
+
+    points = [(y, math.log(v)) for y, v in series if v and v > 0]
+    n = len(points)
+    if n < INCOME_TREND_MIN_YEARS or len({y for y, _ in points}) < 2:
+        return None, None, n
+    mean_y = sum(y for y, _ in points) / n
+    mean_l = sum(l for _, l in points) / n
+    sxx = sum((y - mean_y) ** 2 for y, _ in points)
+    slope = sum((y - mean_y) * (l - mean_l) for y, l in points) / sxx
+    ss_tot = sum((l - mean_l) ** 2 for _, l in points)
+    ss_res = sum((l - (mean_l + slope * (y - mean_y))) ** 2 for y, l in points)
+    r2 = 1.0 - ss_res / ss_tot if ss_tot else 1.0
+    return 100.0 * (math.exp(slope) - 1.0), r2, n
+
+
+def income_trend(series, prior_growth_pct=None):
+    """
+    The projection of a neighborhood's household income: {'last_year', 'last_income', 'growth_pct', 'own_growth_pct',
+    'r2', 'n', 'method'} from [(year, income)]; None without a value. The growth is the own trend shrunk toward
+    `prior_growth_pct` (the municipality's median own growth) with weight n / (n + INCOME_SHRINK_YEARS), then clamped
+    to [INCOME_GROWTH_MIN, INCOME_GROWTH_MAX]; without a trend the income is held (0 %).
+    """
+    values = sorted((y, v) for y, v in series if v and v > 0)
+    if not values:
+        return None
+    own, r2, n = income_growth(values)
+    if own is None:
+        growth = 0.0
+    else:
+        weight = n / (n + INCOME_SHRINK_YEARS)
+        growth = own if prior_growth_pct is None else weight * own + (1.0 - weight) * prior_growth_pct
+        growth = min(max(growth, INCOME_GROWTH_MIN), INCOME_GROWTH_MAX)
+    return {'last_year': values[-1][0], 'last_income': values[-1][1], 'growth_pct': growth,
+            'own_growth_pct': own, 'r2': r2, 'n': n, 'method': INCOME_METHOD}
+
+
+def income_at(observed, trend, year):
+    """
+    (income, projected) of a neighborhood in `year`: the observed value of that year; the closest earlier observed one
+    inside the history; after the last observed year the last value grown by the trend (projected = True). (None, False) without a trend.
+
+    DAG edge: Income_Expenses -> Affordability_Stress (income of the scenario year)
+    """
+    if not trend:
+        return None, False
+    if year in observed:
+        return observed[year], False
+    if year > trend['last_year']:
+        return trend['last_income'] * (1.0 + trend['growth_pct'] / 100.0) ** (year - trend['last_year']), True
+    earlier = [y for y in observed if y <= year]
+    return (observed[max(earlier)] if earlier else observed[min(observed)]), False
+
+
+def household_income(adults, children, standardised_income, tenure_factor=1.0, class_factor=1.0):
+    """
+    The household's own yearly disposable income: standardised income x income-class factor x CBS equivalence factor x
+    the factor of its tenure (tenure_income_factors). None without a standardised income.
+
+    DAG edge: Income_Expenses -> Affordability_Stress
+    """
+    if not standardised_income:
+        return None
+    return standardised_income * (class_factor or 1.0) * equivalence_scale(adults, children) * (tenure_factor or 1.0)
+
+
+def household_stress(adults, children, standardised_income, cost, ses, tenure_factor=1.0, class_factor=1.0):
+    """
+    (burden, level) of one household: 12 x its monthly housing cost over its own income (household_income); the level
+    follows the SES-scaled bands. (None, None) without a cost or an income.
+
+    DAG edges: Income_Expenses -> Affordability_Stress
+               Mortgage        -> Affordability_Stress
+               Social_Profile  -> Affordability_Stress
+    """
+    income = household_income(adults, children, standardised_income, tenure_factor, class_factor)
+    if not income or not cost:
+        return None, None
+    burden = housing_cost_burden(cost, income)
+    return burden, affordability_stress_level(burden, ses)
+
+
+# Demographia International Housing Affordability (Median Multiple) categories: (upper bound, key, label, status).
+# Demographia, International Housing Affordability 2023 edition, Table 1; http://www.demographia.com/dhi.pdf
+PTI_BANDS = (
+    (3.0, "affordable", "Affordable", "ok"),
+    (4.0, "moderate", "Moderately unaffordable", "warn"),
+    (5.0, "serious", "Seriously unaffordable", "warn"),
+    (float("inf"), "severe", "Severely unaffordable", "bad"),
+)
+PTI_SCALE_YEARS = 12     # the card's ruler: one cell per year of income
+
+
+def pti_band(ratio):
+    """{'key', 'label', 'status'} of the Demographia category of a median multiple; None without one."""
+    if not ratio:
+        return None
+    for upper, key, label, status in PTI_BANDS:
+        if ratio <= upper:
+            return {"key": key, "label": label, "status": status}
+
+
+def price_to_income(prices, incomes):
+    """
+    The median multiple (Demographia): median dwelling price / median yearly household income; None without either.
+
+    DAG edges: Property        -> Affordability_Stress
+               Income_Expenses -> Affordability_Stress
+    """
+    price, income = median([p for p in prices if p]), median([i for i in incomes if i])
+    return price / income if price and income else None
+
+
+def household_distribution(households, areas, year, rate_pct, rent_factor=1.0, price_factor=1.0,
+                           term_years=MORTGAGE_DEFAULT_TERM_YEARS, ltv=MORTGAGE_LTV):
+    """
+    The affordability stress of every household of a unit in `year` (the dashboard card; nothing is written).
+
+    `households`: [{'area', 'adults', 'children', 'income_class', 'rented', 'rent', 'price'}] (rent = monthly rent of a
+    rented dwelling, price = EUR of an owner-occupied one); `areas`: {area: {'observed', 'trend', 'ses', 'renter_factor',
+    'owner_factor', 'class_factors'}} (observed income by year, income_trend, SES score, tenure income factors, income-class factors). Rents follow the rent
+    index (`rent_factor`), prices the price index (`price_factor`), the owners' payment is median_mortgage at `rate_pct`.
+    Returns {'households', 'levels', 'earners' ({1|2: levels}), 'classes' ({class: levels}), 'mean_burden_pct', 'projected',
+    'skipped', 'incomes'}; a household without income or cost is only counted in 'skipped'. 'incomes' are the medians of the
+    year (EUR, rounded): {'household' (the households' own incomes), 'standardised' (the neighborhoods' standardised
+    incomes), 'classes' ({class: median}), 'price' (median dwelling price x the price index), 'price_to_income'
+    (price_to_income of all dwellings with an income: owners and renters)}. 'mortgage' is the owners' side of the year:
+    {'payment' (median monthly annuity, EUR), 'loan' (median loan = ltv x indexed price), 'owners' (owner-occupied dwellings
+    with a price)}; 'tenure_burden_pct' the mean burden of renters and of owners ({'renter', 'owner'}, % or None).
+    """
+    levels = {'low': 0, 'moderate': 0, 'high': 0}
+    earners = {1: dict(levels), 2: dict(levels)}
+    classes = {name: dict(levels) for name in INCOME_CLASSES}
+    burdens, skipped, projected = [], 0, False
+    payments, loans, tenure_burdens_ = [], [], {'renter': [], 'owner': []}
+    own_incomes, prices, class_incomes = [], [], {name: [] for name in INCOME_CLASSES}
+    income_cache = {}
+    for h in households:
+        area = areas.get(h['area'])
+        if area is None:
+            skipped += 1
+            continue
+        if h['area'] not in income_cache:
+            income_cache[h['area']] = income_at(area['observed'], area['trend'], year)
+        income, was_projected = income_cache[h['area']]
+        if h['rented']:
+            cost = h['rent'] * rent_factor if h.get('rent') else None
+            factor = area.get('renter_factor')
+        else:
+            cost = median_mortgage(h['price'] * price_factor, rate_pct, term_years, ltv) if h.get('price') else None
+            factor = area.get('owner_factor')
+            if cost:
+                payments.append(cost)
+                loans.append(ltv * h['price'] * price_factor)
+        class_factor = (area.get('class_factors') or {}).get(h.get('income_class'), 1.0)
+        own = household_income(h['adults'], h['children'], income, factor, class_factor)
+        if own:
+            projected = projected or was_projected
+            own_incomes.append(own)
+            if h.get('income_class') in class_incomes:
+                class_incomes[h['income_class']].append(own)
+            if h.get('price'):
+                prices.append(h['price'] * price_factor)
+        burden, level = household_stress(h['adults'], h['children'], income, cost, area.get('ses'), factor, class_factor)
+        if level is None:
+            skipped += 1
+            continue
+        levels[level] += 1
+        earners[min(h['adults'], 2)][level] += 1
+        if h.get('income_class') in classes:
+            classes[h['income_class']][level] += 1
+        burdens.append(burden)
+        tenure_burdens_['renter' if h['rented'] else 'owner'].append(burden)
+
+    def rounded(value):
+        return round(value) if value is not None else None
+
+    def mean_pct(values):
+        return round(100.0 * sum(values) / len(values), 1) if values else None
+
+    ratio = price_to_income(prices, own_incomes)
+    incomes = {'household': rounded(median(own_incomes)),
+               'standardised': rounded(median([i for i, _ in income_cache.values() if i])),
+               'classes': {name: rounded(median(values)) for name, values in class_incomes.items()},
+               'price': rounded(median(prices)),
+               'price_to_income': round(ratio, 2) if ratio else None}
+    return {'households': sum(levels.values()), 'levels': levels, 'earners': earners, 'classes': classes,
+            'mean_burden_pct': mean_pct(burdens),
+            'tenure_burden_pct': {tenure: mean_pct(values) for tenure, values in tenure_burdens_.items()},
+            'mortgage': {'payment': round(median(payments), 2) if payments else None,
+                         'loan': rounded(median(loans)), 'owners': len(payments)},
+            'projected': projected, 'skipped': skipped, 'incomes': incomes}
+
+
 # ── Accessibility -> modelled price (association-based, Phase 4 of docs/ACCESSIBILITY_PLAN.md) ──
 #
 #   modelled = S x (1 + g) x exp( a + SUM_t beta_t T(A_t) + SUM_k gamma_k z_k + mu_c )
@@ -590,8 +999,10 @@ def annuity_payment(loan, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS):
 #               that category, 0-100 (builtup chain.category_value x 100), beta_t its coefficient: only the terms
 #               that survived the redundancy and influence screening of the fit have one
 #   T           the functional form of the fit: identity ("linear") or ln(1 + A)
-#   z_k         the controls: construction year, apartment share, rental share, energy label, socio-economic
-#               status, distance to the municipal centre; a control a dwelling lacks is the fit's mean of it
+#   z_k         the controls: the construction-era band of the building (indicators against the youngest band),
+#               apartment share, rental share, energy label, socio-economic status, the dwelling's usable area and
+#               the variability (standard deviation) of the digital surface model in its PC6 area; a control a
+#               dwelling lacks is the fit's mean of it
 #   S           Duan's smearing factor, so that the median-like exp() reproduces the level of the calibration data
 #
 # The betas come from a cross-section of postcode areas, so the result reads as an association, not as
@@ -600,7 +1011,7 @@ def annuity_payment(loan, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YEARS):
 # PRICE_LABEL. Adding an amenity changes the A_t of the buildings near it and with them the price, through the
 # same betas everywhere.
 
-PRICE_METHOD = "hedonic city-wide equation on amenity categories, calibrated on WOZ per PC6 (v3)"
+PRICE_METHOD = "hedonic city-wide equation on amenity categories, calibrated on WOZ per PC6 (v4)"
 PRICE_LABEL = "association-based scenario (upper bound), not a forecast"
 PRICE_FORMS = ("linear", "log1p")
 TERM_SEP = ":"
@@ -650,7 +1061,9 @@ def access_transform(score, form):
     raise ValueError(f"unknown functional form {form!r}")
 
 
-BUILDING_AGE = "buildingAge"   # control: year of the price - construction year (years)
+BUILDING_AGE = "buildingAge"   # year of the price - construction year (years): the age of a building, the input of the era bands
+DWELLING_AREA = "dwellingArea_sqm"   # control: usable area of the dwelling (the mean of the dwellings of an area in the fit), m2
+DSM_SD = "dsmSd_m"                   # control: standard deviation of the digital surface model inside the PC6 area, m (zonal.py)
 
 
 def building_age(construction_year, year):
@@ -660,21 +1073,178 @@ def building_age(construction_year, year):
     return year - construction_year
 
 
-def age_price_factor(prediction, year, base_year):
-    """
-    Factor on a modelled price per m2 for the scenario `year`: every building is (year - base_year) years older than
-    when the fit was calibrated (`base_year` = its WOZ year), so ln(price) moves by gamma_age x (year - base_year).
-        price_year = price_stored x exp(gamma_age x (year - base_year))
-    1.0 when the fit has no building-age control or a year is missing.
+# Construction-era bands of the building age (years). The price falls in steps, not along a line (a step of about
+# -0.13 ln points between the 20-35 and the 35-50 band in the Enschede fit, docs/notebooks/price_model_exploration.ipynb),
+# so the age enters the equation as one indicator per band against the first (reference) band. The edges are a design
+# choice, chosen on the residuals of that fit, not estimates; a different set is a new, visible method.
+AGE_BANDS = ((0, 20), (20, 35), (35, 50), (50, 65), (65, 85), (85, None))   # [low, high) in years
+AGE_BAND_CONTROLS = tuple(f"ageBand_{low}_{'up' if high is None else high}" for low, high in AGE_BANDS[1:])
 
-    DAG edge: Building -> Property (dashboard path; the stored price stays at the fit's WOZ year)
+
+def age_band_dummies(age):
+    """
+    {control name: 1.0 or 0.0} of the age bands of a building age (years); the reference band (the first) has every
+    indicator 0, and a negative age (built after the year of the price) counts as the first band. Every value is
+    None without an age, so a dwelling without a construction year takes the fit's mean of each indicator.
+    """
+    if age is None:
+        return {name: None for name in AGE_BAND_CONTROLS}
+    age = max(float(age), 0.0)
+    return {name: 1.0 if low <= age and (high is None or age < high) else 0.0
+            for name, (low, high) in zip(AGE_BAND_CONTROLS, AGE_BANDS[1:])}
+
+
+def has_age_bands(prediction):
+    """True when the stored equation carries the construction-era bands (fits made before them have BUILDING_AGE)."""
+    return any(name in (prediction.get("controls") or {}) for name in AGE_BAND_CONTROLS)
+
+
+def age_effect(prediction, age):
+    """ln-price contribution of a building age (years) in the stored equation: the coefficient of its era band (0 for
+    the reference band), or, in a fit made before the bands, gamma_age x age. None without an age or an age control.
+    The one place the age enters, so a different age form changes only this function."""
+    if age is None:
+        return None
+    controls = prediction.get("controls") or {}
+    if has_age_bands(prediction):
+        dummies = age_band_dummies(age)
+        return sum(controls[name] * dummies[name] for name in AGE_BAND_CONTROLS if controls.get(name) is not None)
+    gamma = controls.get(BUILDING_AGE)
+    return None if gamma is None else gamma * age
+
+
+def building_age_factor(prediction, construction_year, year, base_year):
+    """
+    Factor on the modelled price per m2 of ONE building for the scenario `year`: its own age at `year` against its age
+    at the fit's WOZ year `base_year`,
+        factor = exp(effect(year - construction_year) - effect(base_year - construction_year)).
+    1.0 when the building has no usable construction year (the equation used the fit's mean age for it, which
+    does not age), the fit has no age control or a year is missing. None when the building does not exist yet
+    in `year` (construction year after it).
     """
     import math
 
-    gamma = (prediction.get("controls") or {}).get(BUILDING_AGE)
-    if gamma is None or year is None or base_year is None:
+    from .price_model import CONSTRUCTION_YEAR_RANGE
+
+    low, high = CONSTRUCTION_YEAR_RANGE
+    if construction_year is None or not low <= construction_year <= high or year is None or base_year is None:
         return 1.0
-    return math.exp(gamma * (year - base_year))
+    if construction_year > year:
+        return None
+    now, then = age_effect(prediction, year - construction_year), age_effect(prediction, base_year - construction_year)
+    return 1.0 if now is None or then is None else math.exp(now - then)
+
+
+def mean_age_factor(prediction, groups, year, base_year):
+    """
+    Factor on the mean modelled price of a set of dwellings for the scenario `year`, from `groups`
+    [(construction year or None, sum of the stored prices per m2, dwellings)]: the price-weighted mean of every
+    group's building_age_factor, over the buildings that exist in `year`. 1.0 without groups.
+
+    DAG edge: Accessibility -> Property (dashboard path of the equation's age control; the stored price stays at the
+    fit's WOZ year, nothing is written; the building only supplies an input)
+    """
+    total = scaled = 0.0
+    for construction_year, price_sum, _count in groups or []:
+        factor = building_age_factor(prediction, construction_year, year, base_year)
+        if factor is None or price_sum is None:
+            continue
+        total += price_sum
+        scaled += price_sum * factor
+    return scaled / total if total else 1.0
+
+
+CURVE_SCORE_STEP = 10      # response curve of an amenity term: score 0-100 in these steps
+# Range drawn for each control, (low, high, step), in the control's own unit: the plausible span of the variable, not a
+# fitted quantity (the fit stores the coefficient and the mean, not the range).
+CURVE_CONTROL_RANGES = {
+    BUILDING_AGE: (0, 150, 10),          # years
+    "apartmentShare": (0.0, 1.0, 0.1),   # share of dwellings
+    "rentalShare": (0.0, 1.0, 0.1),
+    "energyLabel": (1, 11, 1),           # ordinal G = 1 ... A++++ = 11
+    "ses": (-2.0, 2.0, 0.5),             # CBS standardised score
+    "distCentre_km": (0, 20, 2),         # fits made before the control was dropped
+    DWELLING_AREA: (30.0, 250.0, 20.0),  # m2
+    DSM_SD: (0.0, 10.0, 1.0),            # m
+}
+
+
+def curve_variables(prediction):
+    """
+    The controls a response curve is drawn for: the stored controls with the age-band indicators replaced by the one
+    variable they describe, BUILDING_AGE (a step curve over the age in years).
+    """
+    names = [name for name in (prediction.get("controls") or {}) if name not in AGE_BAND_CONTROLS]
+    if has_age_bands(prediction):
+        names.insert(0, BUILDING_AGE)
+    return names
+
+
+CURVE_POINTS = 25   # points of a curve drawn over a measured range
+
+
+def response_effect(prediction, name, x):
+    """
+    ln-price change of one variable of the stored equation at value `x`, the others held fixed, against its
+    reference: an amenity term ('walk:supermarket') against a score of 0, through the fit's form T(A),
+    beta (T(x) - T(0)); a control (apartmentShare, ...) against the fit's mean of it, gamma (x - mean). The building
+    age of a fit with era bands is the step function of age_effect, against its mean over the areas of the fit
+    (the sum of the band coefficients times the mean of each band indicator). None for a variable the fit does not have.
+    """
+    form = prediction.get("form", "linear")
+    terms, controls = prediction.get("terms") or {}, prediction.get("controls") or {}
+    if name == BUILDING_AGE and has_age_bands(prediction):
+        means = prediction.get("control_means") or {}
+        return age_effect(prediction, x) - sum(controls[band] * means.get(band, 0.0)
+                                               for band in AGE_BAND_CONTROLS if controls.get(band) is not None)
+    if terms.get(name) is not None:
+        return terms[name] * (access_transform(max(x, SCORE_MIN), form) - access_transform(SCORE_MIN, form))
+    if controls.get(name) is not None:
+        return controls[name] * (x - (prediction.get("control_means") or {}).get(name, 0.0))
+    return None
+
+
+def response_curve(prediction, name, bounds=None):
+    """
+    [(x, % price change)] of one variable of the stored equation (pure; no data needed):
+        pct = (exp(response_effect) - 1) x 100.
+    `bounds` = (low, high) is the measured range of the variable in the fit (PriceModel.spec["residual_bands"]),
+    drawn in CURVE_POINTS steps; without it a term runs over the score 0-100 and a control over its
+    CURVE_CONTROL_RANGES, a plausible span of mine, not an estimate. The equation is what the fit stored, so the
+    curve shows its assumed shape (log1p bends, a control is a straight line in ln price), not a check of the
+    data. [] for a variable the fit does not have.
+    """
+    import math
+
+    if response_effect(prediction, name, 0.0) is None:
+        return []
+    if bounds is not None and bounds[1] > bounds[0]:
+        low, high = bounds
+        xs = [low + (high - low) * i / (CURVE_POINTS - 1) for i in range(CURVE_POINTS)]
+    elif name in (prediction.get("terms") or {}):
+        xs = list(range(int(SCORE_MIN), int(SCORE_MAX) + 1, CURVE_SCORE_STEP))
+    elif name in CURVE_CONTROL_RANGES:
+        low, high, step = CURVE_CONTROL_RANGES[name]
+        xs = [low + i * step for i in range(int(round((high - low) / step)) + 1)]
+    else:
+        return []
+    return [(round(x, 6), (math.exp(response_effect(prediction, name, x)) - 1.0) * 100.0) for x in xs]
+
+
+def partial_residual_points(prediction, name, bands):
+    """
+    [(x, % price change)] of the data against the curve of `name`: each band of the variable
+    (PriceModel.spec["residual_bands"][name]) at its mean value x, the curve there plus the band's mean residual,
+    exp(effect(x) + mean residual) - 1. Where the dots leave the curve the equation's shape is wrong for the data.
+    """
+    import math
+
+    points = []
+    for band in bands or []:
+        effect = response_effect(prediction, name, band["x"])
+        if effect is not None:
+            points.append((round(band["x"], 6), (math.exp(effect + band["residual"]) - 1.0) * 100.0))
+    return points
 
 
 def log_price(prediction, access, controls, city, form=None):
