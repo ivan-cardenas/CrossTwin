@@ -46,8 +46,14 @@ uv run python manage.py migrate
 
 # Tests: always --keepdb (without it the test DB is recreated without PostGIS:
 # "type geometry does not exist") and --noinput.
-uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput
+# Classes tagged @tag("slow") (full pipelines: generator, accessibility network, price-model fits, DAG
+# citation scan) are skipped unless --slow is given. Run the changed apps while working, the default suite
+# in parallel often, and add --slow before a commit:
 uv run python manage.py test importer --settings=DigitalTwin.settings_test --keepdb --noinput
+uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput --parallel 12          # ~2.5 min
+uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput --parallel 12 --slow   # ~5 min
+# Tag a new test class "slow" when one of its tests takes ~10 s or more. --parallel reuses the worker clones
+# test_<db>_N (re-cloned only when missing a migration); tblib (dev group) lets workers report tracebacks.
 ```
 
 ## Architecture (essentials)

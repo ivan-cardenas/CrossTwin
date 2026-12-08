@@ -1,4 +1,5 @@
 """Read-only what-if processes: descriptions, parity with the dashboards, validation, no writes."""
+from django.test import tag
 import json
 
 import jsonschema
@@ -146,9 +147,11 @@ class ParityTests(ProcessCase):
         self.assertEqual(out['indicators'], r.json()['indicators'])
 
 
+@tag("slow")
 class NeighbourhoodTests(ProcessCase):
-    OUTLINE = {'type': 'Polygon', 'coordinates': [[[6.85, 52.21], [6.852, 52.21], [6.852, 52.212],
-                                                    [6.85, 52.212], [6.85, 52.21]]]}
+    # about 100 m x 110 m: generating a neighbourhood is slow, keep the site small
+    OUTLINE = {'type': 'Polygon', 'coordinates': [[[6.85, 52.21], [6.8515, 52.21], [6.8515, 52.211],
+                                                    [6.85, 52.211], [6.85, 52.21]]]}
 
     def test_preview_matches_the_helper(self):
         from builtup.views_generator import compute_preview
@@ -195,6 +198,7 @@ class ValidationTests(ProcessCase):
         self.assertEqual(out['provenance']['inputs'], {'level': 'city', 'location': 'Processville'})
 
 
+@tag("slow")
 class ReadOnlyTests(ProcessCase):
     def test_no_process_writes(self):
         calls = {

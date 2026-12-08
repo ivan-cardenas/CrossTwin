@@ -15,7 +15,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
 
 DAG_PATH = Path(settings.BASE_DIR) / "core" / "DAG.dot"
 
@@ -123,6 +123,7 @@ class DagStatusTests(SimpleTestCase):
         self.assertEqual(sorted(nodes - set(NODE_SECTOR)), [])
 
 
+@tag("slow")
 class DagCitationTests(SimpleTestCase):
     def test_code_cites_only_dag_edges(self):
         nodes, edges = parse_dag()

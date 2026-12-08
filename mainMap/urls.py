@@ -1,7 +1,7 @@
 from django.urls import path, register_converter
 from .views import model_geojson, map_view, landing_view, available_layers, layer_bounds, building_mask, admin_unit_at_point, dashboard_summary, population_panel, climate_effects
 from core import editing
-from . import settings_views, views_climate
+from . import settings_views, views_climate, views_population
 from core import views
 
 
@@ -34,6 +34,12 @@ urlpatterns = [
     path('map/admin-unit/', admin_unit_at_point, name='admin_unit_at_point'),
     path('map/dashboard/summary/', dashboard_summary, name='dashboard_summary'),
     path('map/population/panel/', population_panel, name='population_panel'),
+    path('map/population/indicators/<str:level>/<str:location>/<int:year>/',
+         views_population.population_indicators, name='population_indicators'),
+    path('map/population/indicators/<str:level>/<str:location>/<int:year>/recalculate/',
+         views_population.recalculate_indicators, name='population_recalculate'),
+    path('map/population/indicators/<str:level>/<str:location>/<int:year>/json/',
+         views_population.population_indicators_json, name='population_indicators_json'),
     path('map/climate/effects/', climate_effects, name='climate_effects'),
     path('map/climate/runs/', views_climate.climate_runs, name='climate_runs'),
     path('map/climate/runs/<int:run_id>/', views_climate.climate_run_detail, name='climate_run_detail'),

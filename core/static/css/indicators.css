@@ -1320,3 +1320,53 @@ body:not([data-map-mode]) .mortgage-static { display: none; }
   height: 4px; border-radius: 2px; background: var(--thumb-col, var(--accent2));
 }
 .slider-zones-container:not(:has(.slider-zones)) input[type="range"].zone-slider::-webkit-slider-thumb { margin-top: -5px; }
+
+/* ── Population panel (mainMap/population/): income line, expense bar, age bars ─────────────── */
+.population-panel { padding: 0 4px; }
+.population-panel .ind-header { margin-bottom: 16px; }
+.population-panel .ind-population { margin-top: 4px; font-size: 0.78rem; color: var(--text-tertiary); }
+.pop-note { font-size: 11px; color: var(--text-tertiary); }
+.pi-chart { width: 100%; height: auto; display: block; margin: 6px 0 2px; }
+.pi-grid { stroke: var(--border); stroke-width: 1; }
+.pi-tick { font-family: var(--font-mono); font-size: 8px; fill: var(--text-tertiary); }
+.pi-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.pi-line.is-projected { stroke-dasharray: 4 3; }
+.pi-marker { stroke: var(--text-tertiary); stroke-width: 1; stroke-dasharray: 2 2; }
+.pi-dot { fill: var(--accent); }
+.pi-legend { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label);
+  text-transform: uppercase; color: var(--text-tertiary); }
+.pi-swatch { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--accent); margin-right: 5px; vertical-align: middle; }
+.pi-swatch.is-projected { border-top-style: dashed; }
+
+#pop-expenses-card .is-gas         { --part: var(--accent3); }
+#pop-expenses-card .is-electricity { --part: var(--accent); }
+#pop-expenses-card .is-water       { --part: var(--series-supply); }
+.pe-bar { display: flex; gap: 2px; height: 8px; margin: 8px 0; }
+.pe-bar > span { min-width: 2px; background: var(--part); }
+.pe-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pe-part { border-top: 2px solid var(--part); padding-top: 6px; }
+.pe-part-name { font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--part); }
+.pe-part-value { font-family: var(--font-display); font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.pe-quotes { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0 4px; }
+.pe-quotes dt { font-size: 10px; color: var(--text-tertiary); }
+.pe-quotes dd { margin: 0; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.pe-quotes dd.is-bad { color: var(--error); }
+.pe-history { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.pe-history caption { text-align: left; padding-bottom: 4px; font-family: var(--font-mono); font-size: 9px;
+  letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary); }
+.pe-history th, .pe-history td { padding: 3px 0; border-top: 1px solid var(--border); vertical-align: middle; }
+.pe-history th { width: 3.5em; text-align: left; font-family: var(--font-mono); font-weight: 400; font-size: 10px; color: var(--text-secondary); }
+.pe-history td:nth-child(2) { padding-right: 10px; }
+.pe-history-bar { display: block; height: 4px; background: var(--accent); transition: width .8s var(--ease-out); }
+.pe-history-value { width: 5em; text-align: right; font-family: var(--font-mono); font-size: 10px; color: var(--text-primary); }
+
+.pa-bars { display: grid; gap: 4px; margin: 8px 0; }
+.pa-row { display: grid; grid-template-columns: 3.5em 1fr 3.5em; align-items: center; gap: 8px; }
+.pa-label, .pa-value { font-family: var(--font-mono); font-size: 10px; color: var(--text-secondary); }
+.pa-value { text-align: right; color: var(--text-primary); }
+.pa-track { height: 6px; background: var(--surface-hover); }
+.pa-fill { display: block; height: 100%; background: var(--accent); transition: width .8s var(--ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pe-history-bar, .pa-fill { transition: none; }
+}

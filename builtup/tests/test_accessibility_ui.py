@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
 
 from administrative.models import City, District, Neighborhood, Province
@@ -133,6 +133,7 @@ class DataTests(TestCase):
         self.assertEqual(views._build_indicators(data)["access_walk"]["mean_score"], 0.0)
 
 
+@tag("slow")
 class EndpointTests(TestCase):
     def setUp(self):
         User = get_user_model()

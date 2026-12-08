@@ -1,0 +1,227 @@
+"""
+Population indicator panel (the "Population" lens): who lives in the unit and what they earn and spend.
+
+Income (housing: CBS standardised disposable income per neighborhood, its history and trend), household expenses on
+energy (Energy: CBS gas and electricity use per dwelling x CBS consumer tariffs) and water (watersupply: consumption per
+person x the metered tariff), and the demographic profile (administrative: age, households, benefits). The panel lives
+in mainMap because it reads several sectors; the equations are the sectors' own chain.py functions. Writes nothing.
+
+URL: /map/population/indicators/<level>/<location>/<year>/?pop_scenario=&pop_growth=&energy_price_pct=
+"""
+import logging
+
+from django.http import JsonResponse
+from django.shortcuts import render
+
+from administrative.admin_units import ADMIN_LEVELS, city_of, neighborhoods_within, resolve_admin_unit
+from administrative.calculations.population import get_population, is_extrapolated, population_params
+from core.http import problem
+
+logger = logging.getLogger(__name__)
+
+# What-if range of the energy price slider, % change of every tariff component (2022's gas contract price was
+# about 2.9x that of 2021 in CBS 85592NED: the range covers a shock of that size on the total bill).
+ENERGY_PRICE_PCT_MIN, ENERGY_PRICE_PCT_MAX = -50.0, 150.0
+
+
+def _water_inputs(unit, neighborhood_ids, year):
+    """(L per person per day, EUR/m3, consumption year) of the unit: ConsumptionCapita of its city, and the mean
+    MeteredResidential tariff of its neighborhoods weighted by functional meters; None for what is missing."""
+    from watersupply.models import ConsumptionCapita, MeteredResidential
+
+    city = city_of(unit)
+    consumption = ConsumptionCapita.for_year(city, year) if city else None
+    num = den = 0.0
+    for tariff, meters in (MeteredResidential.objects.filter(userLocation__neighborhood_id__in=neighborhood_ids)
+                           .values_list('userTariff_EUR_m3', 'functional_meters')):
+        if tariff is None:
+            continue
+        w = meters or 1
+        num += tariff * w
+        den += w
+    return (consumption.consumption_capita_L_d if consumption else None,
+            num / den if den else None,
+            consumption.year if consumption else None)
+
+
+def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth):
+    """All stored inputs of the panel for one unit; None when the unit is unknown."""
+    from administrative.calculations.demographics import unit_profile
+    from Energy.calculations.chain import tariff_dict
+    from Energy.models import EnergyTariff
+    from housing.calculations.households import income_histories
+
+    unit = resolve_admin_unit(level, location)
+    if unit is None:
+        return None
+    hoods = dict(neighborhoods_within(unit).values_list('pk', 'households'))
+    try:
+        histories = income_histories(list(hoods))
+    except Exception:
+        logger.exception("Population panel: income histories failed")
+        histories = {}
+    consumption_L_d, water_tariff, water_year = _water_inputs(unit, list(hoods), year)
+    return {
+        'adminUnit': unit,
+        'population': get_population(unit, year, pop_scenario, pop_growth),
+        'population_today': unit.currentPopulation,
+        'population_extrapolated': is_extrapolated(unit, year),
+        'profile': unit_profile(unit),
+        'histories': histories,
+        'weights': hoods,
+        'tariff': tariff_dict(EnergyTariff.for_year(year)),
+        'tariff_history': [tariff_dict(t) for t in EnergyTariff.objects.order_by('year')],
+        'consumption_L_d': consumption_L_d,
+        'consumption_year': water_year,
+        'water_tariff': water_tariff,
+    }
+
+
+def _scaled_tariff(tariff, pct):
+    """The tariff with every price component changed by `pct` % (the what-if); the tax reduction is kept."""
+    if not tariff or not pct:
+        return tariff
+    factor = 1.0 + pct / 100.0
+    return {k: (v * factor if k not in ('year', 'taxReduction_EUR_yr') else v) for k, v in tariff.items()}
+
+
+def _income_points(histories, weights, year, scale):
+    """[{'year', 'income', 'projected'}] of the household income from the first observed year to max(year, last observed)."""
+    from housing.calculations import chain as housing_chain
+
+    observed_years = sorted({y for observed, _ in histories.values() for y in observed})
+    if not observed_years:
+        return []
+    last = max(observed_years[-1], year or observed_years[-1])
+    points = []
+    for y in range(observed_years[0], last + 1):
+        income, projected = housing_chain.area_income(histories, weights, y)
+        if income is not None:
+            points.append({'year': y, 'income': income * scale, 'projected': projected})
+    return points
+
+
+def _build_indicators(data, year, energy_price_pct=0.0):
+    """
+    Pure: the panel's indicators from the stored inputs and the energy price what-if (% on every tariff component).
+
+    DAG edges: Energy_Cost -> Income_Expenses, Water_Tariff_Afford -> Income_Expenses (dashboard)
+    """
+    from Energy.calculations import chain as energy_chain
+    from housing.calculations import chain as housing_chain
+    from watersupply.calculations import chain as water_chain
+
+    from .charts import build_income_chart
+
+    profile = data.get('profile') or {}
+    size = profile.get('avgHouseholdSize')
+    equivalence = housing_chain.mean_equivalence_scale(profile.get('onePersonHouseholds_pct'), size)
+
+    standardised, projected = housing_chain.area_income(data['histories'], data['weights'], year)
+    household_income = standardised * equivalence if standardised and equivalence else None
+    points = _income_points(data['histories'], data['weights'], year, equivalence or 1.0)
+
+    tariff = _scaled_tariff(data.get('tariff'), energy_price_pct)
+    energy = energy_chain.household_energy_cost(profile.get('gasUse_m3'), profile.get('electricityUse_kWh'), tariff,
+                                                profile.get('gasFreeDwellings_pct'))
+    energy_history = []
+    for t in data.get('tariff_history') or []:
+        cost = energy_chain.household_energy_cost(profile.get('gasUse_m3'), profile.get('electricityUse_kWh'), t,
+                                                  profile.get('gasFreeDwellings_pct'))
+        if cost:
+            energy_history.append({'year': t['year'], 'total': round(cost['total'])})
+    peak = max((e['total'] for e in energy_history), default=0)
+    for e in energy_history:
+        e['pct_of_peak'] = round(100.0 * e['total'] / peak, 1) if peak else 0
+
+    water = water_chain.household_water_cost(data.get('consumption_L_d'), size, data.get('water_tariff'))
+    water_m3, water_cost = water if water else (None, None)
+
+    energy_total = energy['total'] if energy else None
+    total = (energy_total or 0) + (water_cost or 0) if (energy_total is not None or water_cost is not None) else None
+    bars = []
+    if total:
+        for key, label, value in (('gas', 'Gas', energy and energy['gas']), ('electricity', 'Electricity', energy and max(energy['electricity'], 0)),
+                                  ('water', 'Water', water_cost)):
+            if value:
+                bars.append({'key': key, 'label': label, 'eur': round(value), 'pct': round(100.0 * value / total, 1)})
+
+    energy_quote = energy_chain.expense_quote_pct(energy_total, household_income)
+    return {
+        'year': year,
+        'population': data.get('population'),
+        'population_today': data.get('population_today'),
+        'population_extrapolated': data.get('population_extrapolated', False),
+        'profile': profile or None,
+        # income
+        'standardised_income': round(standardised) if standardised else None,
+        'household_income': round(household_income) if household_income else None,
+        'income_projected': projected,
+        'equivalence': round(equivalence, 2) if equivalence else None,
+        'income_chart': build_income_chart(points, year),
+        # expenses
+        'energy_price_pct': energy_price_pct,
+        'tariff_year': tariff['year'] if tariff else None,
+        'energy': {k: round(v) for k, v in energy.items()} if energy else None,
+        'energy_history': energy_history,
+        'water_m3': round(water_m3, 1) if water_m3 is not None else None,
+        'water_cost': round(water_cost) if water_cost is not None else None,
+        'water_tariff': data.get('water_tariff'),
+        'consumption_L_d': data.get('consumption_L_d'),
+        'consumption_year': data.get('consumption_year'),
+        'expenses_total': round(total) if total is not None else None,
+        'expense_bars': bars,
+        'energy_quote_pct': round(energy_quote, 1) if energy_quote is not None else None,
+        'water_quote_pct': (round(energy_chain.expense_quote_pct(water_cost, household_income), 1)
+                            if water_cost is not None and household_income else None),
+        'expense_quote_pct': (round(energy_chain.expense_quote_pct(total, household_income), 1)
+                              if total is not None and household_income else None),
+        'energy_poverty_pct': energy_chain.ENERGY_POVERTY_QUOTE_PCT,
+        'energy_poor': energy_quote is not None and energy_quote >= energy_chain.ENERGY_POVERTY_QUOTE_PCT,
+    }
+
+
+def _parse_energy_price(params):
+    try:
+        value = float(params.get('energy_price_pct', 0))
+    except (TypeError, ValueError):
+        return 0.0
+    return min(max(value, ENERGY_PRICE_PCT_MIN), ENERGY_PRICE_PCT_MAX)
+
+
+def compute_indicators(level, location, year, params):
+    """(data, indicators) of one unit and year for the query `params`; (None, None) for an unknown unit. Writes nothing."""
+    pop_scenario, pop_growth = population_params(params)
+    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
+    if data is None:
+        return None, None
+    return data, _build_indicators(data, year, _parse_energy_price(params))
+
+
+def population_indicators(request, level, location, year):
+    pop_scenario, pop_growth = population_params(request.GET)
+    data, indicators = compute_indicators(level, location, year, request.GET)
+    context = {
+        'level': level, 'location': location, 'year': year, 'indicators': indicators,
+        'pop_scenario': pop_scenario, 'pop_growth': pop_growth,
+        'energy_price_min': ENERGY_PRICE_PCT_MIN, 'energy_price_max': ENERGY_PRICE_PCT_MAX,
+    }
+    if request.headers.get('HX-Request'):
+        return render(request, 'mainMap/population/indicators_panel.html', context)
+    return render(request, 'mainMap/population/population_indicators.html', context)
+
+
+def recalculate_indicators(request, level, location, year):
+    _, indicators = compute_indicators(level, location, year, request.GET)
+    return render(request, 'mainMap/population/indicators_grid.html', {'indicators': indicators, 'year': year})
+
+
+def population_indicators_json(request, level, location, year):
+    """JSON endpoint for programmatic access to the population indicators."""
+    data, indicators = compute_indicators(level, location, year, request.GET)
+    if data is None:
+        return problem(404, 'Administrative unit not found')
+    indicators = {k: v for k, v in indicators.items() if k != 'income_chart'}
+    name_field = ADMIN_LEVELS.get(level, (None, None))[1]
+    return JsonResponse({'adminUnit': getattr(data['adminUnit'], name_field, location), 'year': year,
+                         'indicators': indicators})

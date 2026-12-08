@@ -145,9 +145,10 @@ const LENSES = {
   administrative: {
     group: 'people', label: 'Population', title: 'Population', icon: 'bi-people',
     apps: ['administrative'],
-    intro: `
-      <p>Click a city, district or neighbourhood on the map: every topic then reports on that area.</p>
-      <p>The population forecast and its what-if controls are in the dock at the bottom.</p>`,
+    // Income, energy and water costs, age and households (mainMap/views_population.py); the forecast
+    // and its what-if controls stay in the dock at the bottom, which the lens also opens.
+    panel: (level, location) =>
+      `/map/population/indicators/${level}/${location}/${window.ACTIVE_YEAR}/${populationQuery()}`,
     opensPopulationDock: true,
     tools: [],
   },

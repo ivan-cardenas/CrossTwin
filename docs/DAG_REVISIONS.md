@@ -172,3 +172,9 @@ PET is computed from the mean radiant temperature of SOLWEIG (`Tmrt -> PET`), th
 The modelled price per m² of a dwelling is a price level at the WOZ year of the fit; the housing market moves it with the house price index of the year shown. So the index feeds the price (`House_Price_Index -> Property`, dashboard factor `chain.hpi_price_factor`: index(year) / index(WOZ year)). The old `Property -> House_Price_Index` would close a loop with it. The index is now the CBS national series (table 85773ENG), which the prices of one municipality do not move in the same step, so the property-to-index direction becomes the lagged feedback edge (`[lag=1, style=dashed]`): local prices reach the national index one step later. It was a gap before and stays unimplemented.
 
 - Before: 106 distinct edges. After: 107 distinct edges (69 implemented, 8 partial, 28 gaps, 2 lagged).
+
+## 2026-12-08: `Energy_Cost -> Income_Expenses` added
+
+A household's energy bill is one of its fixed expenses, like rent, mortgage and water (`Water_Tariff_Afford -> Income_Expenses`). `Energy_Cost` only fed the utility's pumping cost (`Energy_Cost -> Total_Water_Prod`) and energy use; the consumer side was missing. The Population panel prices the mean dwelling's gas and electricity use (CBS Wijken en Buurten) with the CBS consumer tariffs of the year (CBS 85592NED) and sets it against the area's household income (energy quote, `Energy/calculations/chain.py::household_energy_cost`). No loop: nothing flows from `Income_Expenses` back to `Energy_Cost`.
+
+- Before: 107 distinct edges. After: 108 distinct edges (69 implemented, 15 partial, 22 gaps, 2 lagged).

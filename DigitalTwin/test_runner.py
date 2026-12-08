@@ -22,7 +22,32 @@ def _patched_prepare_database(self):
     pass  # intentionally empty
 
 
+SLOW_TAG = "slow"
+
+
 class PostGISTestRunner(DiscoverRunner):
+    """
+    Test classes tagged @tag("slow") (whole-pipeline tests: neighbourhood generation, network accessibility,
+    price-model fits, ...) are left out unless --slow is given or the tag is asked for (--tag slow). Run them
+    before a commit: `manage.py test --slow --parallel 12 ...`.
+    """
+
+    def __init__(self, *args, slow=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.include_slow = slow or SLOW_TAG in self.tags
+        if not self.include_slow:
+            self.exclude_tags.add(SLOW_TAG)
+
+    @classmethod
+    def add_arguments(cls, parser):
+        super().add_arguments(parser)
+        parser.add_argument("--slow", action="store_true",
+                            help=f"Also run the tests tagged '{SLOW_TAG}' (left out by default).")
+
+    def run_tests(self, test_labels, **kwargs):
+        if not self.include_slow:
+            print(f"  [TestRunner] Tests tagged '{SLOW_TAG}' are skipped; add --slow to run them.")
+        return super().run_tests(test_labels, **kwargs)
 
     def _get_db_settings(self):
         from django.conf import settings
@@ -80,5 +105,32 @@ class PostGISTestRunner(DiscoverRunner):
         # This prevents Django from wiping our work when it calls prepare_database()
         DatabaseWrapper.prepare_database = _patched_prepare_database
 
-        # --- Step 4: Hand off to Django ---
+        # --- Step 4: Worker clones for --parallel ---
+        # Django clones test_<db> into test_<db>_1..N for the workers, and with --keepdb it reuses a clone
+        # that already exists. Reusing is what makes a parallel run start fast (a clone takes 5-10 s), but a
+        # clone made before the last migration has an old schema: drop only those, Django re-clones them
+        # from the migrated template. Extensions come along with the template.
+        if self.parallel > 1:
+            self._drop_stale_clones(test_db, params)
+
+        # --- Step 5: Hand off to Django ---
         return super().setup_databases(**kwargs)
+
+    def _drop_stale_clones(self, test_db, params):
+        from django.db.migrations.loader import MigrationLoader
+
+        on_disk = set(MigrationLoader(None, ignore_no_migrations=True).disk_migrations)
+        with psycopg.connect(dbname='postgres', autocommit=True, **params) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT datname FROM pg_database WHERE datname ~ %s", (f"^{test_db}_[0-9]+$",))
+                clones = [name for (name,) in cur.fetchall()]
+                for name in clones:
+                    try:
+                        with psycopg.connect(dbname=name, **params) as clone, clone.cursor() as c:
+                            c.execute("SELECT app, name FROM django_migrations")
+                            applied = set(c.fetchall())
+                    except psycopg.Error:
+                        applied = set()
+                    if on_disk - applied:
+                        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+                        print(f"  [TestRunner] Dropped worker clone '{name}' (missing migrations): it is cloned again.")

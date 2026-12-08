@@ -251,6 +251,7 @@ digraph CrossTwin {
     Property            -> House_Price_Index [lag=1, style=dashed];   // lagged: the index of a year feeds the prices of that year (House_Price_Index -> Property); local prices reach the index one step later
     Property            -> Mortgage
     Water_Tariff_Afford -> Income_Expenses;
+    Energy_Cost         -> Income_Expenses;   // household gas + electricity bill (Population panel)
 
     Income_Expenses     -> Affordability_Stress;
     Mortgage            -> Affordability_Stress;

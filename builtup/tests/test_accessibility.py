@@ -1,7 +1,7 @@
 """Accessibility equations (builtup/calculations/chain.py): pinned values and monotonicity."""
 import math
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
 
 from builtup.calculations import chain
 
@@ -113,6 +113,7 @@ class FacilityCategoryTests(SimpleTestCase):
         self.assertEqual(len(accessibility.park_access_points(box(0, 0, 10, 10), spacing_m=50)), 1)
 
 
+@tag("slow")
 class NetworkPassTests(TestCase):
     """Eight nodes 100 m apart along y = Y0, ids 1..8, walkable and cyclable."""
 
@@ -228,6 +229,7 @@ class ReceiverFixture:
     def _facility(self, type_="supermarket", i=2, sid="f", **kw):
         return Facility.objects.create(name=sid, type=type_, sourceID=sid, geom=Point(X0 + 100 * i, Y0 + 5, srid=SRID), **kw)
 
+@tag("slow")
 class AccessibilityReceiverTests(ReceiverFixture, TestCase):
     def test_a_new_facility_scores_the_buildings_it_reaches_only(self):
         self._facility()
@@ -303,6 +305,7 @@ class AccessibilityReceiverTests(ReceiverFixture, TestCase):
         self.assertEqual(Accessibility.objects.count(), 0)
 
 
+@tag("slow")
 class AccessibilityContractTests(ReceiverFixture, TestCase):
     """Remaining rule-10 cases: cascade, raw saves, deletes, bulk replay, cache key, parameter stamp."""
 

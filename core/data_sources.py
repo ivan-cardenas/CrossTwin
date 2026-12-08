@@ -67,6 +67,10 @@ OTHER_SOURCES = [
      "https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet",
      "importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex",
      "National annual price index of the selling prices, homes sold and average purchase price."),
+    ("CBS StatLine 85592NED: Gemiddelde energietarieven voor consumenten", "Statistics Netherlands (CBS)",
+     "https://opendata.cbs.nl/ODataApi/OData/85592NED/TypedDataSet",
+     "importer/cbs_energy_tariffs.py (CBS_Energy_Tariffs) -> Energy.EnergyTariff; Energy/calculations/chain.py::household_energy_cost",
+     "National mean consumer gas and electricity tariffs per year incl. VAT: transport and fixed charges, contract price, energy tax (+ ODE), tax reduction."),
     ("DNB MFI interest rate statistics (household deposits and loans, month)", "De Nederlandsche Bank",
      "https://www.dnb.nl/en/statistics/ (downloaded JSON export, table 5_2_7_1_BVR)",
      "importer/dnb_mortgage.py (DNB_MORTGAGE_RATE) -> housing.MortgageRate",
@@ -86,6 +90,11 @@ OTHER_SOURCES = [
 
 # Regulations, standards and literature cited by checks and equations: (key, citation, used by)
 REFERENCES = [
+    ("Energy poverty threshold", "Boardman, B. (1991), Fuel Poverty: From Cold Homes to Affordable Warmth, London: "
+     "Belhaven Press: a household spending 10 % or more of its income on energy is in fuel poverty.",
+     "Energy/calculations/chain.py::ENERGY_POVERTY_QUOTE_PCT (Population panel)"),
+    ("Dependency ratio", "United Nations / Eurostat definition: residents aged 0-14 and 65+ per 100 residents aged 15-64.",
+     "administrative/calculations/demographics.py::dependency_ratios (Population panel)"),
     ("Walk Score methodology", "Walk Score (2011), Walk Score Methodology: a walkability score from the distance to "
      "amenity categories, full value close by and a smooth decay to a cut-off, with diminishing weight on further "
      "amenities of one category.",

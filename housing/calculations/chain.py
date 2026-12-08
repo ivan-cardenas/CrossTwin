@@ -1445,3 +1445,47 @@ def draw_rented(pks, rental_pct, seed, key):
     ordered = sorted(pks)
     rng = random.Random(f"{seed}:{key}")
     return sorted(rng.sample(ordered, rented_count(len(ordered), rental_pct, rng)))
+
+
+def mean_equivalence_scale(one_person_pct, average_size):
+    """
+    CBS equivalence factor of the mean household of an area: one-person households (factor 1) at `one_person_pct`, the
+    others a couple (ADULTS_MULTI) with the remaining persons as children, interpolated linearly between the
+    CBS_EQUIVALENCE cells of the whole numbers of children. None without both inputs.
+    """
+    import math
+
+    if one_person_pct is None or not average_size:
+        return None
+    p = min(max(one_person_pct, 0.0), 100.0) / 100.0
+    if p >= 1.0:
+        return 1.0
+    multi_size = max((average_size - p) / (1.0 - p), float(ADULTS_MULTI))
+    children = multi_size - ADULTS_MULTI
+    low, high = math.floor(children), math.ceil(children)
+    f_low, f_high = equivalence_scale(ADULTS_MULTI, low), equivalence_scale(ADULTS_MULTI, high)
+    multi = f_low + (f_high - f_low) * (children - low)
+    return p * 1.0 + (1.0 - p) * multi
+
+
+def area_income(histories, weights, year):
+    """
+    (mean standardised income, projected) of a group of neighborhoods in `year`: income_at of each, weighted by
+    `weights` ({neighborhood: households}; 1 when missing). `histories` is {neighborhood: (observed, trend)}
+    (households.income_histories). (None, False) without any income.
+
+    DAG edge: Income_Expenses -> Affordability_Stress (income of the scenario year)
+    """
+    total = weight_sum = 0.0
+    projected = False
+    for hood, (observed, trend) in histories.items():
+        income, was_projected = income_at(observed, trend, year)
+        if income is None:
+            continue
+        w = weights.get(hood) or 1.0
+        total += income * w
+        weight_sum += w
+        projected = projected or was_projected
+    if not weight_sum:
+        return None, False
+    return total / weight_sum, projected

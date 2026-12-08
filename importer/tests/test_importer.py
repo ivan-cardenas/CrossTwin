@@ -3,7 +3,7 @@ from unittest import mock
 import geopandas as gpd
 from django.conf import settings
 from django.contrib.gis.geos import GEOSGeometry, MultiPolygon, Polygon
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
 from shapely.geometry import Polygon as ShapelyPolygon
 
@@ -521,6 +521,7 @@ class KNMIToGeotiffTests(SimpleTestCase):
             self._convert(src)
 
 
+@tag("slow")
 class KNMIWbgtImportTests(TestCase):
     FILENAME = "KNMI_WBGT_202609211200.nc"
 
@@ -1355,6 +1356,7 @@ def _ghg_tiff_bytes(value=40):
         return mem.read()
 
 
+@tag("slow")
 class GroundwaterDepthImportTests(TestCase):
     def setUp(self):
         # fetch_wcs writes its downloads under MEDIA_ROOT; keep them out of the real imports/

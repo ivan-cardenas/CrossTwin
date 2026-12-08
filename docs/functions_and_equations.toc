@@ -15,86 +15,93 @@
 \contentsline {subsection}{\numberline {2.13}Surface albedo --- \texttt {physicalEnv/calculations/albedo.py}}{7}{subsection.2.13}%
 \contentsline {subsection}{\numberline {2.14}Building changes on the DSM --- \texttt {dsm\_patches.record\_change()}, \texttt {apply\_patches()}}{7}{subsection.2.14}%
 \contentsline {subsection}{\numberline {2.15}Vegetation changes on the DSM --- \texttt {dsm\_patches.record\_vegetation\_change()}}{8}{subsection.2.15}%
-\contentsline {section}{\numberline {3}Physical environment app --- soil hydrology and infiltration}{9}{section.3}%
-\contentsline {subsection}{\numberline {3.1}Urban land --- \texttt {fill\_urban\_soil\_gaps()}}{9}{subsection.3.1}%
-\contentsline {subsection}{\numberline {3.2}Hydrologic soil group --- \texttt {classify\_soil\_group()}, \texttt {SoilType.save()}}{9}{subsection.3.2}%
-\contentsline {subsection}{\numberline {3.3}Curve number --- \texttt {curve\_number()}}{10}{subsection.3.3}%
-\contentsline {subsection}{\numberline {3.4}Shallow groundwater and drained land --- \texttt {soil\_landcover\_composition()}}{11}{subsection.3.4}%
-\contentsline {subsection}{\numberline {3.5}SCS runoff and infiltration coefficient --- \texttt {scs\_runoff\_mm()}, \texttt {infiltration\_coefficient()}}{12}{subsection.3.5}%
-\contentsline {subsection}{\numberline {3.6}Area-weighted unit summary --- \texttt {summarize\_infiltration()}}{12}{subsection.3.6}%
-\contentsline {subsection}{\numberline {3.7}Stored infiltration rate --- \texttt {weighted\_infiltration\_rate\_mm\_h()}}{12}{subsection.3.7}%
-\contentsline {subsection}{\numberline {3.8}HILUCS land-use codes --- \texttt {parse\_hilucs\_href()}, \texttt {hilucs\_q()}}{13}{subsection.3.8}%
-\contentsline {section}{\numberline {4}Built-up app --- Degree of Urbanisation}{13}{section.4}%
-\contentsline {subsection}{\numberline {4.1}Allocation: people $\rightarrow $ residential properties $\rightarrow $ cells --- \texttt {allocate()}}{13}{subsection.4.1}%
-\contentsline {subsection}{\numberline {4.2}Cell density --- \texttt {density()}}{14}{subsection.4.2}%
-\contentsline {subsection}{\numberline {4.3}Grid classes --- \texttt {classify()}}{14}{subsection.4.3}%
-\contentsline {subsection}{\numberline {4.4}Unit class and urbanisation rate --- \texttt {classify\_unit()}, \texttt {urbanization\_rate()}}{14}{subsection.4.4}%
-\contentsline {section}{\numberline {5}Built-up app --- Network accessibility}{14}{section.5}%
-\contentsline {subsection}{\numberline {5.1}Network distance --- \texttt {compute\_points()}}{15}{subsection.5.1}%
-\contentsline {subsection}{\numberline {5.2}Distance decay and score --- \texttt {distance\_decay()}, \texttt {accessibility\_score()}}{15}{subsection.5.2}%
-\contentsline {subsection}{\numberline {5.3}Map raster --- \texttt {access\_raster.smooth\_grid()}}{15}{subsection.5.3}%
-\contentsline {subsection}{\numberline {5.4}Unit indicator --- \texttt {calculate\_accessibility()}}{15}{subsection.5.4}%
-\contentsline {section}{\numberline {6}Water supply app}{16}{section.6}%
-\contentsline {subsection}{\numberline {6.1}Per-capita consumption --- \texttt {\_get\_consumption\_capita()}}{16}{subsection.6.1}%
-\contentsline {subsection}{\numberline {6.2}Total water demand --- \texttt {calculate\_total\_demand()}, \texttt {TotalWaterDemand.save()}}{16}{subsection.6.2}%
-\contentsline {subsection}{\numberline {6.3}Total consumption --- \texttt {ConsumptionCapita.save()}}{16}{subsection.6.3}%
-\contentsline {subsection}{\numberline {6.4}Source recharge --- \texttt {AvailableFreshWater.save()}}{16}{subsection.6.4}%
-\contentsline {subsection}{\numberline {6.5}Yearly recharge depth --- \texttt {recharge\_depth\_cm\_yr()}}{17}{subsection.6.5}%
-\contentsline {subsection}{\numberline {6.6}Total extraction --- \texttt {calculate\_total\_extraction()}}{17}{subsection.6.6}%
-\contentsline {subsection}{\numberline {6.7}Total production --- \texttt {calculate\_total\_production\_day()}}{17}{subsection.6.7}%
-\contentsline {subsection}{\numberline {6.8}Supply security \& service time}{18}{subsection.6.8}%
-\contentsline {subsection}{\numberline {6.9}Energy consumption --- \texttt {calculate\_energy\_consumption()}}{18}{subsection.6.9}%
-\contentsline {subsection}{\numberline {6.10}Pump emissions --- \texttt {ExtractionWater.save()}}{18}{subsection.6.10}%
-\contentsline {subsection}{\numberline {6.11}Extraction OPEX and environmental cost --- \texttt {ExtractionWater.save()}}{18}{subsection.6.11}%
-\contentsline {subsection}{\numberline {6.12}Consolidated OPEX --- \texttt {OPEX.save()}}{19}{subsection.6.12}%
-\contentsline {subsection}{\numberline {6.13}OPEX recovery (dashboard) --- \texttt {calculate\_opex\_recovery()}}{19}{subsection.6.13}%
-\contentsline {subsection}{\numberline {6.14}Billed consumption and revenue --- \texttt {MeteredResidential.save()}}{19}{subsection.6.14}%
-\contentsline {subsection}{\numberline {6.15}Collection ratio --- \texttt {calculate\_collection\_ratio()}}{20}{subsection.6.15}%
-\contentsline {subsection}{\numberline {6.16}Water supply users --- \texttt {UsersLocation.save()}}{20}{subsection.6.16}%
-\contentsline {subsection}{\numberline {6.17}Coverage --- \texttt {calculate\_coverage()}, \texttt {CoverageWaterSupply.save()}}{20}{subsection.6.17}%
-\contentsline {subsection}{\numberline {6.18}Urban area outside the network --- \texttt {CoverageWaterSupply.save()}}{20}{subsection.6.18}%
-\contentsline {subsection}{\numberline {6.19}Non-Revenue Water and ILI}{21}{subsection.6.19}%
-\contentsline {subsection}{\numberline {6.20}Water quality --- \texttt {calculate\_water\_quality()}}{21}{subsection.6.20}%
-\contentsline {subsection}{\numberline {6.21}Available fresh water and drought area}{22}{subsection.6.21}%
-\contentsline {subsection}{\numberline {6.22}Infiltration indicator (dashboard) --- \texttt {calculate\_infiltration()}, \texttt {\_infiltration\_indicators()}}{22}{subsection.6.22}%
-\contentsline {subsection}{\numberline {6.23}Pipe geometry --- \texttt {PipeNetwork.save()}}{22}{subsection.6.23}%
-\contentsline {section}{\numberline {7}Housing app}{22}{section.7}%
-\contentsline {subsection}{\numberline {7.1}Supply/demand deficit}{23}{subsection.7.1}%
-\contentsline {subsubsection}{\numberline {7.1.1}Household size and housing demand --- \texttt {HouseholdSize.save()}, \texttt {HousingSupplyDemand.save()}}{23}{subsubsection.7.1.1}%
-\contentsline {subsection}{\numberline {7.2}Pipeline units --- \texttt {calculate\_new\_units()}}{24}{subsection.7.2}%
-\contentsline {subsubsection}{\numberline {7.2.1}Pipeline land take --- \texttt {calculate\_pipeline\_land\_take()}}{24}{subsubsection.7.2.1}%
-\contentsline {subsection}{\numberline {7.3}Mortgage indicators --- \texttt {calculate\_mortgage\_indicators()}}{24}{subsection.7.3}%
-\contentsline {subsection}{\numberline {7.4}House Price Index --- \texttt {calculate\_house\_price\_index()}}{25}{subsection.7.4}%
-\contentsline {paragraph}{Base year and extrapolation to 2100 --- \texttt {chain.hpi\_curve()}.}{25}{section*.2}%
-\contentsline {paragraph}{Mortgage rate slider and payment --- \texttt {chain.annuity\_payment()}, \texttt {chain.mortgage\_rate\_at()}.}{25}{section*.3}%
-\contentsline {subsection}{\numberline {7.5}WOZ value per m$^2$ --- \texttt {WOZValue.save()}, \texttt {PostcodePrice.save()}}{26}{subsection.7.5}%
-\contentsline {subsection}{\numberline {7.6}Tenure and rent --- \texttt {assign\_tenure()}, \texttt {RentLevel.save()}}{26}{subsection.7.6}%
-\contentsline {subsection}{\numberline {7.7}Rent in the affordability burden --- \texttt {affordability\_rent()}, \texttt {HousingAffordability.save()}}{27}{subsection.7.7}%
-\contentsline {subsection}{\numberline {7.8}Burden split by tenure --- \texttt {tenure\_burdens()}}{27}{subsection.7.8}%
-\contentsline {subsection}{\numberline {7.9}Modelled price from accessibility --- \texttt {modelled\_price\_per\_sqm()}, \texttt {fit\_hedonic()}}{27}{subsection.7.9}%
-\contentsline {subsection}{\numberline {7.10}Affordability index and stress level --- \texttt {HousingAffordability.save()}}{29}{subsection.7.10}%
-\contentsline {subsection}{\numberline {7.11}Zoning composition --- \texttt {calculate\_zoning()}}{29}{subsection.7.11}%
-\contentsline {subsection}{\numberline {7.12}Property market and vacancy --- \texttt {calculate\_property\_indicators()}}{29}{subsection.7.12}%
-\contentsline {section}{\numberline {8}Urban heat app}{30}{section.8}%
-\contentsline {subsection}{\numberline {8.1}Green area and vegetation coverage}{30}{subsection.8.1}%
-\contentsline {subsection}{\numberline {8.2}Street canyon aspect ratio --- \texttt {builtup.StreetCanyon}, \texttt {calculate\_canyon\_aspect()}}{30}{subsection.8.2}%
-\contentsline {subsection}{\numberline {8.3}Raster statistics --- \texttt {\_raster\_stats\_sql()}, \texttt {get\_thermal\_indices()}}{31}{subsection.8.3}%
-\contentsline {subsection}{\numberline {8.4}Thermal stress classification}{31}{subsection.8.4}%
-\contentsline {subsection}{\numberline {8.5}Land surface temperature, Statistical Mono-Window --- \texttt {urban\_heat/lst/}}{32}{subsection.8.5}%
-\contentsline {subsection}{\numberline {8.6}Thermal comfort with SOLWEIG --- \texttt {urban\_heat/solweig/}}{33}{subsection.8.6}%
-\contentsline {subsection}{\numberline {8.7}Nature-Based Solutions coverage --- \texttt {calculate\_nbs\_coverage()}}{34}{subsection.8.7}%
-\contentsline {section}{\numberline {9}Map editing and what-if backup (mainMap app)}{34}{section.9}%
-\contentsline {subsection}{\numberline {9.1}Editable-layer allowlist --- \texttt {EDITABLE\_LAYERS}, \texttt {is\_editable()}}{34}{subsection.9.1}%
-\contentsline {subsection}{\numberline {9.2}Attribute and geometry form --- \texttt {\_build\_form()}, \texttt {feature\_form()}}{35}{subsection.9.2}%
-\contentsline {subsection}{\numberline {9.3}Identifiers for new objects --- \texttt {\_next\_negative\_pk()}}{35}{subsection.9.3}%
-\contentsline {subsection}{\numberline {9.4}Deferred-constraint check --- \texttt {\_check\_constraints()}}{35}{subsection.9.4}%
-\contentsline {subsection}{\numberline {9.5}Change journal --- \texttt {journal()}}{36}{subsection.9.5}%
-\contentsline {subsection}{\numberline {9.6}Restore --- \texttt {restore\_backup()}}{36}{subsection.9.6}%
-\contentsline {subsection}{\numberline {9.7}Map-side editor --- \texttt {Editing.js}}{36}{subsection.9.7}%
-\contentsline {section}{\numberline {10}Climate change scenarios (weather app, KNMI'23)}{37}{section.10}%
-\contentsline {paragraph}{Season or heat-wave day.}{38}{section*.4}%
-\contentsline {subsection}{\numberline {10.1}Stored scenario runs}{38}{subsection.10.1}%
-\contentsline {section}{\numberline {11}Imported climate-effect indicators (importer app, Klimaateffectatlas)}{39}{section.11}%
-\contentsline {subsection}{\numberline {11.1}Value transforms --- \texttt {\_prepare\_features()}}{39}{subsection.11.1}%
-\contentsline {subsection}{\numberline {11.2}Join and write rules --- \texttt {\_keep\_existing()}, \texttt {\_enrich\_rows()}}{40}{subsection.11.2}%
-\contentsline {section}{\numberline {12}Summary table}{40}{section.12}%
+\contentsline {section}{\numberline {3}Population panel --- income, household expenses and demographics}{9}{section.3}%
+\contentsline {subsection}{\numberline {3.1}Household income --- \texttt {area\_income()}, \texttt {mean\_equivalence\_scale()}}{9}{subsection.3.1}%
+\contentsline {subsection}{\numberline {3.2}Household energy cost --- \texttt {household\_energy\_cost()}}{9}{subsection.3.2}%
+\contentsline {subsection}{\numberline {3.3}Household water cost --- \texttt {household\_water\_cost()}}{9}{subsection.3.3}%
+\contentsline {subsection}{\numberline {3.4}Demographic profile --- \texttt {profile()}, \texttt {dependency\_ratios()}}{10}{subsection.3.4}%
+\contentsline {section}{\numberline {4}Physical environment app --- soil hydrology and infiltration}{10}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Urban land --- \texttt {fill\_urban\_soil\_gaps()}}{10}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Hydrologic soil group --- \texttt {classify\_soil\_group()}, \texttt {SoilType.save()}}{10}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}Curve number --- \texttt {curve\_number()}}{11}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}Shallow groundwater and drained land --- \texttt {soil\_landcover\_composition()}}{12}{subsection.4.4}%
+\contentsline {subsection}{\numberline {4.5}SCS runoff and infiltration coefficient --- \texttt {scs\_runoff\_mm()}, \texttt {infiltration\_coefficient()}}{13}{subsection.4.5}%
+\contentsline {subsection}{\numberline {4.6}Area-weighted unit summary --- \texttt {summarize\_infiltration()}}{13}{subsection.4.6}%
+\contentsline {subsection}{\numberline {4.7}Stored infiltration rate --- \texttt {weighted\_infiltration\_rate\_mm\_h()}}{13}{subsection.4.7}%
+\contentsline {subsection}{\numberline {4.8}HILUCS land-use codes --- \texttt {parse\_hilucs\_href()}, \texttt {hilucs\_q()}}{14}{subsection.4.8}%
+\contentsline {section}{\numberline {5}Built-up app --- Degree of Urbanisation}{14}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Allocation: people $\rightarrow $ residential properties $\rightarrow $ cells --- \texttt {allocate()}}{14}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Cell density --- \texttt {density()}}{15}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Grid classes --- \texttt {classify()}}{15}{subsection.5.3}%
+\contentsline {subsection}{\numberline {5.4}Unit class and urbanisation rate --- \texttt {classify\_unit()}, \texttt {urbanization\_rate()}}{15}{subsection.5.4}%
+\contentsline {section}{\numberline {6}Built-up app --- Network accessibility}{15}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Network distance --- \texttt {compute\_points()}}{16}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Distance decay and score --- \texttt {distance\_decay()}, \texttt {accessibility\_score()}}{16}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Map raster --- \texttt {access\_raster.smooth\_grid()}}{16}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Unit indicator --- \texttt {calculate\_accessibility()}}{16}{subsection.6.4}%
+\contentsline {section}{\numberline {7}Water supply app}{17}{section.7}%
+\contentsline {subsection}{\numberline {7.1}Per-capita consumption --- \texttt {\_get\_consumption\_capita()}}{17}{subsection.7.1}%
+\contentsline {subsection}{\numberline {7.2}Total water demand --- \texttt {calculate\_total\_demand()}, \texttt {TotalWaterDemand.save()}}{17}{subsection.7.2}%
+\contentsline {subsection}{\numberline {7.3}Total consumption --- \texttt {ConsumptionCapita.save()}}{17}{subsection.7.3}%
+\contentsline {subsection}{\numberline {7.4}Source recharge --- \texttt {AvailableFreshWater.save()}}{17}{subsection.7.4}%
+\contentsline {subsection}{\numberline {7.5}Yearly recharge depth --- \texttt {recharge\_depth\_cm\_yr()}}{18}{subsection.7.5}%
+\contentsline {subsection}{\numberline {7.6}Total extraction --- \texttt {calculate\_total\_extraction()}}{18}{subsection.7.6}%
+\contentsline {subsection}{\numberline {7.7}Total production --- \texttt {calculate\_total\_production\_day()}}{18}{subsection.7.7}%
+\contentsline {subsection}{\numberline {7.8}Supply security \& service time}{19}{subsection.7.8}%
+\contentsline {subsection}{\numberline {7.9}Energy consumption --- \texttt {calculate\_energy\_consumption()}}{19}{subsection.7.9}%
+\contentsline {subsection}{\numberline {7.10}Pump emissions --- \texttt {ExtractionWater.save()}}{19}{subsection.7.10}%
+\contentsline {subsection}{\numberline {7.11}Extraction OPEX and environmental cost --- \texttt {ExtractionWater.save()}}{19}{subsection.7.11}%
+\contentsline {subsection}{\numberline {7.12}Consolidated OPEX --- \texttt {OPEX.save()}}{20}{subsection.7.12}%
+\contentsline {subsection}{\numberline {7.13}OPEX recovery (dashboard) --- \texttt {calculate\_opex\_recovery()}}{20}{subsection.7.13}%
+\contentsline {subsection}{\numberline {7.14}Billed consumption and revenue --- \texttt {MeteredResidential.save()}}{20}{subsection.7.14}%
+\contentsline {subsection}{\numberline {7.15}Collection ratio --- \texttt {calculate\_collection\_ratio()}}{21}{subsection.7.15}%
+\contentsline {subsection}{\numberline {7.16}Water supply users --- \texttt {UsersLocation.save()}}{21}{subsection.7.16}%
+\contentsline {subsection}{\numberline {7.17}Coverage --- \texttt {calculate\_coverage()}, \texttt {CoverageWaterSupply.save()}}{21}{subsection.7.17}%
+\contentsline {subsection}{\numberline {7.18}Urban area outside the network --- \texttt {CoverageWaterSupply.save()}}{21}{subsection.7.18}%
+\contentsline {subsection}{\numberline {7.19}Non-Revenue Water and ILI}{22}{subsection.7.19}%
+\contentsline {subsection}{\numberline {7.20}Water quality --- \texttt {calculate\_water\_quality()}}{22}{subsection.7.20}%
+\contentsline {subsection}{\numberline {7.21}Available fresh water and drought area}{23}{subsection.7.21}%
+\contentsline {subsection}{\numberline {7.22}Infiltration indicator (dashboard) --- \texttt {calculate\_infiltration()}, \texttt {\_infiltration\_indicators()}}{23}{subsection.7.22}%
+\contentsline {subsection}{\numberline {7.23}Pipe geometry --- \texttt {PipeNetwork.save()}}{23}{subsection.7.23}%
+\contentsline {section}{\numberline {8}Housing app}{23}{section.8}%
+\contentsline {subsection}{\numberline {8.1}Supply/demand deficit}{24}{subsection.8.1}%
+\contentsline {subsubsection}{\numberline {8.1.1}Household size and housing demand --- \texttt {HouseholdSize.save()}, \texttt {HousingSupplyDemand.save()}}{24}{subsubsection.8.1.1}%
+\contentsline {subsection}{\numberline {8.2}Pipeline units --- \texttt {calculate\_new\_units()}}{25}{subsection.8.2}%
+\contentsline {subsubsection}{\numberline {8.2.1}Pipeline land take --- \texttt {calculate\_pipeline\_land\_take()}}{25}{subsubsection.8.2.1}%
+\contentsline {subsection}{\numberline {8.3}Mortgage indicators --- \texttt {calculate\_mortgage\_indicators()}}{25}{subsection.8.3}%
+\contentsline {subsection}{\numberline {8.4}House Price Index --- \texttt {calculate\_house\_price\_index()}}{26}{subsection.8.4}%
+\contentsline {paragraph}{Base year and extrapolation to 2100 --- \texttt {chain.hpi\_curve()}.}{26}{section*.2}%
+\contentsline {paragraph}{Mortgage rate slider and payment --- \texttt {chain.annuity\_payment()}, \texttt {chain.mortgage\_rate\_at()}.}{26}{section*.3}%
+\contentsline {subsection}{\numberline {8.5}WOZ value per m$^2$ --- \texttt {WOZValue.save()}, \texttt {PostcodePrice.save()}}{27}{subsection.8.5}%
+\contentsline {subsection}{\numberline {8.6}Tenure and rent --- \texttt {assign\_tenure()}, \texttt {RentLevel.save()}}{27}{subsection.8.6}%
+\contentsline {subsection}{\numberline {8.7}Rent in the affordability burden --- \texttt {affordability\_rent()}, \texttt {HousingAffordability.save()}}{28}{subsection.8.7}%
+\contentsline {subsection}{\numberline {8.8}Burden split by tenure --- \texttt {tenure\_burdens()}}{28}{subsection.8.8}%
+\contentsline {subsection}{\numberline {8.9}Modelled price from accessibility --- \texttt {modelled\_price\_per\_sqm()}, \texttt {fit\_hedonic()}}{28}{subsection.8.9}%
+\contentsline {subsection}{\numberline {8.10}Affordability index and stress level --- \texttt {HousingAffordability.save()}}{30}{subsection.8.10}%
+\contentsline {paragraph}{Derived inputs of the affordability record --- \texttt {chain.median\_mortgage()}, \texttt {affordability.rental\_share()}.}{31}{section*.4}%
+\contentsline {paragraph}{Affordability stress per household --- \texttt {chain.household\_distribution()}.}{32}{section*.5}%
+\contentsline {subsection}{\numberline {8.11}Zoning composition --- \texttt {calculate\_zoning()}}{33}{subsection.8.11}%
+\contentsline {subsection}{\numberline {8.12}Property market and vacancy --- \texttt {calculate\_property\_indicators()}}{33}{subsection.8.12}%
+\contentsline {section}{\numberline {9}Urban heat app}{33}{section.9}%
+\contentsline {subsection}{\numberline {9.1}Green area and vegetation coverage}{34}{subsection.9.1}%
+\contentsline {subsection}{\numberline {9.2}Street canyon aspect ratio --- \texttt {builtup.StreetCanyon}, \texttt {calculate\_canyon\_aspect()}}{34}{subsection.9.2}%
+\contentsline {subsection}{\numberline {9.3}Raster statistics --- \texttt {\_raster\_stats\_sql()}, \texttt {get\_thermal\_indices()}}{35}{subsection.9.3}%
+\contentsline {subsection}{\numberline {9.4}Thermal stress classification}{35}{subsection.9.4}%
+\contentsline {subsection}{\numberline {9.5}Land surface temperature, Statistical Mono-Window --- \texttt {urban\_heat/lst/}}{36}{subsection.9.5}%
+\contentsline {subsection}{\numberline {9.6}Thermal comfort with SOLWEIG --- \texttt {urban\_heat/solweig/}}{36}{subsection.9.6}%
+\contentsline {subsection}{\numberline {9.7}Nature-Based Solutions coverage --- \texttt {calculate\_nbs\_coverage()}}{38}{subsection.9.7}%
+\contentsline {section}{\numberline {10}Map editing and what-if backup (mainMap app)}{38}{section.10}%
+\contentsline {subsection}{\numberline {10.1}Editable-layer allowlist --- \texttt {EDITABLE\_LAYERS}, \texttt {is\_editable()}}{38}{subsection.10.1}%
+\contentsline {subsection}{\numberline {10.2}Attribute and geometry form --- \texttt {\_build\_form()}, \texttt {feature\_form()}}{39}{subsection.10.2}%
+\contentsline {subsection}{\numberline {10.3}Identifiers for new objects --- \texttt {\_next\_negative\_pk()}}{39}{subsection.10.3}%
+\contentsline {subsection}{\numberline {10.4}Deferred-constraint check --- \texttt {\_check\_constraints()}}{39}{subsection.10.4}%
+\contentsline {subsection}{\numberline {10.5}Change journal --- \texttt {journal()}}{39}{subsection.10.5}%
+\contentsline {subsection}{\numberline {10.6}Restore --- \texttt {restore\_backup()}}{40}{subsection.10.6}%
+\contentsline {subsection}{\numberline {10.7}Map-side editor --- \texttt {Editing.js}}{40}{subsection.10.7}%
+\contentsline {section}{\numberline {11}Climate change scenarios (weather app, KNMI'23)}{40}{section.11}%
+\contentsline {paragraph}{Season or heat-wave day.}{42}{section*.6}%
+\contentsline {subsection}{\numberline {11.1}Stored scenario runs}{42}{subsection.11.1}%
+\contentsline {section}{\numberline {12}Imported climate-effect indicators (importer app, Klimaateffectatlas)}{43}{section.12}%
+\contentsline {subsection}{\numberline {12.1}Value transforms --- \texttt {\_prepare\_features()}}{43}{subsection.12.1}%
+\contentsline {subsection}{\numberline {12.2}Join and write rules --- \texttt {\_keep\_existing()}, \texttt {\_enrich\_rows()}}{43}{subsection.12.2}%
+\contentsline {section}{\numberline {13}Summary table}{44}{section.13}%

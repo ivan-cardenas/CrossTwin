@@ -8,7 +8,7 @@ from unittest import mock
 import numpy as np
 from django.conf import settings
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 
 from builtup.calculations import chain, degurba, urbanisation
 from builtup.models import Building, PopulationAllocation, Property, Urbanisation, UrbanisationCell
@@ -240,6 +240,7 @@ class AllocationTests(_Fixture):
         self.assertAlmostEqual(self.city.urbanizationRate, 10.0)
 
 
+@tag("slow")
 class UrbanisationSignalTests(_Fixture):
     """Receivers keep the grid current once it was built (builtup/signals.py)."""
 
@@ -283,6 +284,7 @@ class UrbanisationSignalTests(_Fixture):
         self.assertEqual(set(refresh.call_args[0][0]), {"BU01", "BU02"})
 
 
+@tag("slow")
 class UrbanisationViewTests(_Fixture):
     """Map card endpoints and the dashboard card (builtup/views_degurba.py, urbanisation.dashboard)."""
 

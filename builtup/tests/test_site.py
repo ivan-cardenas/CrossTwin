@@ -1,4 +1,5 @@
 """builtup/calculations/site.py: may a neighbourhood be built on this outline?"""
+from django.test import tag
 import json
 
 from django.contrib.auth import get_user_model
@@ -10,11 +11,13 @@ from physicalEnv.models import HILUCSLandUse
 from physicalEnv.tests.test_physicalenv import _UrbanFabricTestCase, _square
 
 SITE = (200, 200, 500, 400)        # 300 m x 200 m inside the 1 km test city
+# The view tests generate a neighbourhood, which is slow: a smaller site, still cut by the protected strip x < 300.
+VIEW_SITE = (240, 200, 400, 300)   # 160 m x 100 m
 
 
-def _outline():
+def _outline(site=SITE):
     from django.conf import settings
-    geom = _square(*SITE)
+    geom = _square(*site)
     geom.srid = settings.COORDINATE_SYSTEM
     return geom
 
@@ -79,12 +82,13 @@ class SiteCheckTests(_UrbanFabricTestCase):
         self.assertIn(("existing_buildings", "warn"), self._codes(check))
 
 
+@tag("slow")
 class GeneratorSiteViewTests(_UrbanFabricTestCase):
 
     def setUp(self):
         super().setUp()
         self.staff = get_user_model().objects.create_user("staff", password="x", is_staff=True)
-        geom = _outline().transform(4326, clone=True)
+        geom = _outline(VIEW_SITE).transform(4326, clone=True)
         self.outline = json.loads(geom[0].geojson)
 
     def _post(self, name, body):
@@ -96,7 +100,7 @@ class GeneratorSiteViewTests(_UrbanFabricTestCase):
         kinds = [f["properties"]["kind"] for f in data["layout"]["features"]]
         self.assertEqual(kinds.count("excluded"), 1)
         self.assertFalse(data["site"]["blocked"])
-        self.assertAlmostEqual(data["metrics"]["site_m2"], 40_000, delta=1)
+        self.assertAlmostEqual(data["metrics"]["site_m2"], 100 * 100, delta=1)   # x 300-400 of VIEW_SITE
         self.assertTrue(any(f["code"] == "unit_size" for f in data["regulations"]))
 
     def test_commit_refused_on_a_protected_site(self):

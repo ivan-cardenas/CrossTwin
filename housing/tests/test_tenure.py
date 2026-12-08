@@ -9,7 +9,7 @@ from collections import Counter
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
-from django.test import Client, SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
 from administrative.models import Postcode6
@@ -75,6 +75,7 @@ class RentLevelTests(TestCase):
         self.assertEqual(RentLevel.objects.get(pk=level.pk).privateRent, 866)
 
 
+@tag("slow")
 class TenureAssignmentTests(TestCase):
 
     def setUp(self):

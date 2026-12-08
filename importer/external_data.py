@@ -3155,6 +3155,10 @@ def import_dataset(
         from . import cbs_woonlasten
         return cbs_woonlasten.fetch(dataset, bbox)
 
+    elif source == "CBS" and fmt == "odata_energy_tariffs":
+        from . import cbs_energy_tariffs
+        return cbs_energy_tariffs.fetch(dataset, bbox)
+
     elif source == "CBS" and fmt == "odata_hpi":
         from . import cbs_hpi
         return cbs_hpi.fetch(dataset, bbox)

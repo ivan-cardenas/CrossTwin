@@ -4,7 +4,7 @@ import json
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
 from builtup.models import Building, Property
@@ -205,6 +205,7 @@ class OtherEditableLayersTests(EditingTestCase):
         self.assertEqual(zone.zone_type, residential)
 
 
+@tag("slow")
 class BackupRestoreTests(EditingTestCase):
     def create_backup(self):
         response = self.client.post(BACKUP_URL)

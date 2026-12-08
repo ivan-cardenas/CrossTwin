@@ -1,5 +1,5 @@
 """builtup/calculations/generative.py (neighbourhood generator), its metrics in chain.py and regulations.py."""
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
 
 from builtup.calculations import chain, generative, regulations
 
@@ -18,6 +18,7 @@ def _wkts(layout):
     return [b["geom"].wkt for b in layout.buildings]
 
 
+@tag("slow")
 class GeneratorPinnedLayoutTests(SimpleTestCase):
     """A 300 m x 200 m site: pinned so a change in the geometry fails loudly (GENERATOR_VERSION 2)."""
 
