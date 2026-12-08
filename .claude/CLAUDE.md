@@ -46,8 +46,14 @@ uv run python manage.py migrate
 
 # Tests: always --keepdb (without it the test DB is recreated without PostGIS:
 # "type geometry does not exist") and --noinput.
-uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput
+# Classes tagged @tag("slow") (full pipelines: generator, accessibility network, price-model fits, DAG
+# citation scan) are skipped unless --slow is given. Run the changed apps while working, the default suite
+# in parallel often, and add --slow before a commit:
 uv run python manage.py test importer --settings=DigitalTwin.settings_test --keepdb --noinput
+uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput --parallel 12          # ~2.5 min
+uv run python manage.py test --settings=DigitalTwin.settings_test --keepdb --noinput --parallel 12 --slow   # ~5 min
+# Tag a new test class "slow" when one of its tests takes ~10 s or more. --parallel reuses the worker clones
+# test_<db>_N (re-cloned only when missing a migration); tblib (dev group) lets workers report tracebacks.
 ```
 
 ## Architecture (essentials)
@@ -115,6 +121,14 @@ Results are cited in research, so every stored or displayed number must be repro
 - Performance work is tracked in `docs/PERFORMANCE.md`.
 - Frontend CSS uses Tailwind with crispy-tailwind for forms.
 - Templates live in `Templates/` (capital T).
+
+## Line endings (Windows)
+
+Every text file is LF (`.gitattributes`: `* text=auto eol=lf`; only `*.bat`/`*.cmd` are CRLF), in the repository and in the working tree. Git normalises what is committed, but not the working tree: Python in text mode on Windows writes every `\n` as `\r\n`, which flips a whole file to CRLF on disk and shows a full-file diff until it is fixed.
+
+- Prefer the Edit/Write tools for file changes; they keep the existing endings.
+- A Python script that writes files writes LF explicitly: `open(p, 'w', encoding='utf-8', newline='\n')` (or bytes), never plain `open(p, 'w')`; the same for `Path.write_text(..., newline='\n')` (Python 3.10+).
+- After any scripted edit, check `git diff --stat` against `git diff -w --stat`: if the first is much larger, endings flipped. Convert the file back to LF before going on (`git ls-files --eol` shows `w/crlf` for a flipped file).
 
 ## graphify
 - **graphify** (`.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`

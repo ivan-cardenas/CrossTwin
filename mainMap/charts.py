@@ -291,3 +291,60 @@ def build_population_stats(unit, scenario, growth, year, current):
         'delta_pct': round((projected - current) / current * 100, 1) if current else None,
     })
     return stats
+
+
+# -- Income graph of the Population panel ------------------------------------
+INCOME_WIDTH, INCOME_HEIGHT = 320, 150
+INCOME_MARGIN = {'left': 40, 'right': 10, 'top': 10, 'bottom': 22}
+
+
+def build_income_chart(points, year=None):
+    """
+    Line chart of a unit's yearly household income: `points` [{'year', 'income', 'projected'}] sorted by year,
+    observed years drawn solid, projected years dashed from the last observed one; a marker on `year`.
+    None with fewer than two points.
+    """
+    points = [p for p in points if p.get('income') is not None]
+    if len(points) < 2:
+        return None
+    first, last = points[0]['year'], points[-1]['year']
+    values = [p['income'] for p in points]
+    lo, hi = min(values), max(values)
+    step = nice_step((hi - lo) / 3 or max(hi, 1) / 3)
+    y_min, y_max = math.floor(lo / step) * step, math.ceil(hi / step) * step
+    if y_max == y_min:
+        y_max = y_min + step
+
+    m = INCOME_MARGIN
+    x0, x1 = m['left'], INCOME_WIDTH - m['right']
+    y0, y1 = m['top'], INCOME_HEIGHT - m['bottom']
+
+    def x_of(y):
+        return x0 + (y - first) / (last - first) * (x1 - x0)
+
+    def y_of(v):
+        return y1 - (v - y_min) / (y_max - y_min) * (y1 - y0)
+
+    observed = [(x_of(p['year']), y_of(p['income'])) for p in points if not p['projected']]
+    projected = [(x_of(p['year']), y_of(p['income'])) for p in points if p['projected']]
+    if observed and projected:
+        projected = [observed[-1]] + projected
+
+    grid_h, value = [], y_min
+    while value <= y_max + step / 100:
+        y = y_of(value)
+        grid_h.append({'y': round(y, 1), 'text_y': round(y + 3, 1), 'label': short_number(value)})
+        value += step
+    ticks = _year_ticks(first, last)
+    marker = next(({'x': round(x_of(p['year']), 1), 'y': round(y_of(p['income']), 1), 'year': p['year'],
+                    'income': round(p['income'])} for p in points if p['year'] == year), None)
+    return {
+        'width': INCOME_WIDTH, 'height': INCOME_HEIGHT, 'x0': x0, 'x1': x1, 'y0': y0, 'y1': y1,
+        'plot_w': x1 - x0, 'plot_h': y1 - y0, 'tick_x': x0 - 5, 'label_y': y1 + 14,
+        'grid_h': grid_h, 'grid_v': [{'x': round(x_of(y), 1), 'label': str(y)} for y in ticks],
+        'observed_path': path_d(observed) if len(observed) > 1 else '',
+        'projected_path': path_d(projected) if len(projected) > 1 else '',
+        'has_projection': len(projected) > 1, 'marker': marker,
+        'first_year': first, 'last_year': last,
+        'last_observed_year': max((p['year'] for p in points if not p['projected']), default=None),
+    }

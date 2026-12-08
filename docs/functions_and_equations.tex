@@ -264,6 +264,53 @@ with $C = V_0$ for a tree (its whole old crown) and $C = V_0 \setminus V$ for a 
 
 \textbf{DAG edge:} \dagedge{Vegetation\_Coverage $\rightarrow$ DSM} --- \statusdone{} (editor trees and forests as an overlay on the DSM)
 
+\section{Population panel --- income, household expenses and demographics}
+\textbf{Location:} \code{mainMap/views\_population.py::\_build\_indicators} (dashboard only: nothing is stored; the energy-price slider scales the tariff without writing).
+
+\subsection{Household income --- \code{area\_income()}, \code{mean\_equivalence\_scale()}}
+\textbf{Location:} \code{housing/calculations/chain.py}
+
+\begin{align}
+  \bar I_{\text{std}}(t) &= \frac{\sum_n H_n\, I_n(t)}{\sum_n H_n} \
+  E &= p \cdot 1 + (1-p)\left[F(2,\lfloor c\rfloor) + \big(F(2,\lceil c\rceil) - F(2,\lfloor c\rfloor)\big)(c - \lfloor c\rfloor)\right],\quad c = \max\!\left(\frac{s - p}{1-p}, 2\right) - 2 \
+  I_{\text{hh}}(t) &= \bar I_{\text{std}}(t)\, E
+\end{align}
+$I_n(t)$: the CBS mean standardised disposable income of neighbourhood $n$ in year $t$, after its last CBS year grown with its shrunk log-linear trend (\code{income\_at()}); $H_n$: its households; $p$: share of one-person households; $s$: persons per household; $F(a, k)$: the CBS equivalence factor of $a$ adults and $k$ children (\code{CBS\_EQUIVALENCE}).
+
+\textbf{DAG edge:} \dagedge{Income\_Expenses $\rightarrow$ Affordability\_Stress} (income of the scenario year) --- \statuspartial{}
+
+\subsection{Household energy cost --- \code{household\_energy\_cost()}}
+\textbf{Location:} \code{Energy/calculations/chain.py}
+
+\begin{align}
+  C_{\text{gas}} &= (T_g + V_g)(1 - f_{\text{free}}) + G\,(p_g + \tau_g) \
+  C_{\text{el}} &= T_e + V_e + W\,(p_e + \tau_e) + R \
+  C_{\text{energy}} &= \max(C_{\text{gas}} + C_{\text{el}}, 0), \qquad q_{\text{energy}} = 100\,\frac{C_{\text{energy}}}{I_{\text{hh}}}
+\end{align}
+$G$ (m$^3$) and $W$ (kWh from the grid): mean use per dwelling (CBS Wijken en Buurten 2024); $T$, $V$: transport tariff and fixed delivery charge (EUR/yr); $p$, $\tau$: contract price and energy tax (plus ODE to 2022); $R<0$: energy tax reduction per connection; all incl.\ VAT from CBS 85592NED for the year (latest earlier year when missing); $f_{\text{free}}$: share of gas-free dwellings. A quote $q_{\text{energy}} \ge 10\,\%$ is flagged as energy poverty (Boardman, 1991; \code{ENERGY\_POVERTY\_QUOTE\_PCT}).
+
+\textbf{DAG edge:} \dagedge{Energy\_Cost $\rightarrow$ Income\_Expenses} --- \statuspartial{} (dashboard only)
+
+\subsection{Household water cost --- \code{household\_water\_cost()}}
+\textbf{Location:} \code{watersupply/calculations/chain.py}
+
+\begin{equation}
+  Q = \frac{c \cdot 365}{1000}\, s, \qquad C_{\text{water}} = Q\, \bar t
+\end{equation}
+$c$: litres per person per day (\code{ConsumptionCapita.for\_year} of the city); $s$: persons per household; $\bar t$: the mean \code{MeteredResidential.userTariff\_EUR\_m3} of the area's water users, weighted by functional meters.
+
+\textbf{DAG edge:} \dagedge{Water\_Tariff\_Afford $\rightarrow$ Income\_Expenses} --- \statuspartial{} (dashboard only)
+
+\subsection{Demographic profile --- \code{profile()}, \code{dependency\_ratios()}}
+\textbf{Location:} \code{administrative/calculations/demographics.py}
+
+\begin{equation}
+  \bar x = \frac{\sum_n w_n x_n}{\sum_n w_n}, \qquad D = 100\,\frac{a_{0\text{--}14} + a_{65+}}{a_{15\text{--}24} + a_{25\text{--}44} + a_{45\text{--}64}}
+\end{equation}
+Resident shares (age groups) are weighted by residents, household figures (size, one-person and with-children shares, cars, energy use) by households; counts (benefit recipients) are summed and given per 1\,000 residents. $D$: total dependency ratio (UN / Eurostat), split into young and old parts.
+
+\textbf{DAG edge:} (descriptive, not a DAG node) --- \statusdone{}
+
 \section{Physical environment app --- soil hydrology and infiltration}
 \label{sec:physicalenv}
 

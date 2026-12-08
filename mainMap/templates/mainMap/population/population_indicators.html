@@ -1,0 +1,9 @@
+{% extends 'indicators_base.html' %}
+
+{% block title %}Population Dashboard{% endblock %}
+{% block label_tag %}CrossTwin · Population{% endblock %}
+{% block year_badge %}<div class="year-badge">{{ year }}</div>{% endblock %}
+
+{# The panel partial holds its own slider and #indicators-grid: it replaces both blocks of the base. #}
+{% block slider %}{% endblock %}
+{% block grid_wrapper %}{% include 'mainMap/population/indicators_panel.html' %}{% endblock %}

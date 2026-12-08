@@ -6,7 +6,7 @@ do not edit by hand. Stored rows record their own source (dataset key, scene, st
 
 ## 1. Importer catalog (Retrieve Data from APIs)
 
-96 datasets from 12 providers.
+98 datasets from 12 providers.
 
 ### Publieke Dienstverlening Op de Kaart
 
@@ -43,7 +43,9 @@ Dutch national statistics data platform. Open data, no authentication required. 
 | `pdok_neighborhoods` | Neighborhoods - Buurten | Administrative boundaries | `administrative.Neighborhood` | https://service.pdok.nl/cbs/wijkenbuurten/2025/wfs/v1_0 (`wijkenbuurten:buurten`) |
 | `pdok_postcode4` | Postcode areas - PC4 | Administrative boundaries | `administrative.Postcode4` | https://service.pdok.nl/cbs/postcode4/2023/wfs/v1_0 (`postcode4:postcode4`) |
 | `pdok_postcode6` | Postcode areas - PC6 | Administrative boundaries | `administrative.Postcode6` | https://service.pdok.nl/cbs/postcode6/2023/wfs/v1_0 (`postcode6:postcode6`) |
+| `CBS_Energy_Tariffs` | Consumer energy tariffs, national (CBS 85592NED) | Demographics | `Energy.EnergyTariff` | CBS table `85592NED` |
 | `CBS_PopulationForecast` | Population forecast 2023-2050 (85173NED) | Demographics | `administrative.PopulationProjection` | CBS table `85173NED` |
+| `pdok_neighborhoods_energy` | Neighborhood energy use and benefits (Wijken en Buurten 2024) | Demographics | `administrative.Neighborhood` | https://service.pdok.nl/cbs/wijkenbuurten/2024/wfs/v1_0 (`wijkenbuurten:buurten`) |
 | `CBS_HPI` | House price index, national (CBS 85773ENG) | Housing | `housing.HousePriceIndex` | CBS table `85773ENG` |
 | `CBS_HouseholdPopulationObserved` | Observed population 2014-2022 (03759NED) | Housing | `housing.HouseholdSize` | CBS table `03759NED` |
 | `CBS_Households` | Private households 2014- (86291NED) | Housing | `housing.HouseholdSize` | CBS table `86291NED` |
@@ -207,6 +209,7 @@ Dutch national institute for public health and the environment. Open WFS data, n
 | CBS StatLine 85950NED: Woonlasten, woonquote (owner or tenant, household and dwelling characteristics, municipality) | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85950NED/TypedDataSet | importer/cbs_woonlasten.py (CBS_Housing_Costs) -> housing.RentLevel, housing.TenureIncome; housing/calculations/tenure.py | Mean monthly housing cost of tenants of corporations and of other landlords per municipality, 2015-2024; the rent is the total cost minus the ancillary cost (whole stock, not asking rents). CBS publishes no rent level below the municipality, so it is the rent of every rented dwelling there. |
 | Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398) | Pararius | https://flo.uri.sh/visualisation/30423398/embed | importer/pararius_rent.py (PARARIUS_RENT) -> housing.MarketRent; housing/calculations/tenure.py | Quarterly asking rent per m2 per month of 37 cities and the national mean, from Q1 2021. Commercial figures published by Pararius: keep the source label; the chart is read from the public embed page. |
 | CBS StatLine 85773ENG: existing own homes, price indices 2020=100 | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet | importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex | National annual price index of the selling prices, homes sold and average purchase price. |
+| CBS StatLine 85592NED: Gemiddelde energietarieven voor consumenten | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85592NED/TypedDataSet | importer/cbs_energy_tariffs.py (CBS_Energy_Tariffs) -> Energy.EnergyTariff; Energy/calculations/chain.py::household_energy_cost | National mean consumer gas and electricity tariffs per year incl. VAT: transport and fixed charges, contract price, energy tax (+ ODE), tax reduction. |
 | DNB MFI interest rate statistics (household deposits and loans, month) | De Nederlandsche Bank | https://www.dnb.nl/en/statistics/ (downloaded JSON export, table 5_2_7_1_BVR) | importer/dnb_mortgage.py (DNB_MORTGAGE_RATE) -> housing.MortgageRate | Monthly interest rates on loans for house purchase, new business and outstanding, by maturity and rate fixation. |
 | Overpass API (OpenStreetMap) | OpenStreetMap contributors (ODbL) | https://overpass-api.de/api/interpreter (`OVERPASS_URL`, mirrors in `OVERPASS_MIRRORS`) | importer (osm_* entries) | Parks, water bodies, amenities, trees. |
 | BIJ12 Informatiekaart Natuur | BIJ12 (joint provinces) | https://ogc-geoservices.bij12.nl/geoserver/IMNa_IKN/wfs (`IMNa_IKN:natuur_netwerk_nederland`) | importer (bij12_nnn) -> builtup/calculations/site.py | Natuurnetwerk Nederland; the neighbourhood generator keeps buildings out of it. |
@@ -217,6 +220,8 @@ Dutch national institute for public health and the environment. Open WFS data, n
 
 | Key | Reference | Used by |
 |---|---|---|
+| Energy poverty threshold | Boardman, B. (1991), Fuel Poverty: From Cold Homes to Affordable Warmth, London: Belhaven Press: a household spending 10 % or more of its income on energy is in fuel poverty. | Energy/calculations/chain.py::ENERGY_POVERTY_QUOTE_PCT (Population panel) |
+| Dependency ratio | United Nations / Eurostat definition: residents aged 0-14 and 65+ per 100 residents aged 15-64. | administrative/calculations/demographics.py::dependency_ratios (Population panel) |
 | Walk Score methodology | Walk Score (2011), Walk Score Methodology: a walkability score from the distance to amenity categories, full value close by and a smooth decay to a cut-off, with diminishing weight on further amenities of one category. | builtup/calculations/chain.py::distance_decay, accessibility_score (builtup.Accessibility) |
 | 15-minute city catchments | Moreno, C., Allam, Z., Chabaud, D., Gall, C. & Pratlong, F. (2021), Introducing the '15-Minute City': Sustainability, resilience and place identity in future post-pandemic cities, *Smart Cities* 4(1), 93-111: daily needs within a 15 minute walk or bike ride. The walking and cycling catchments are v1 choices anchored on it, not estimates. | builtup/calculations/chain.py::FULL_VALUE_M, CUTOFF_M, CATEGORIES (builtup.Accessibility) |
 | Vitens small business | Vitens N.V., reports and calculations of the drinking-water company: small-business (kleinzakelijk) demand on top of household use, total demand = 1.2 x residential demand. | watersupply/calculations/chain.py::SMALL_BUSINESS_DEMAND_FACTOR, demand_m3_d (TotalWaterDemand, ScenarioWaterSecurity, water dashboard) |

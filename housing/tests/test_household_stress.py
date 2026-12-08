@@ -9,7 +9,7 @@ import math
 from collections import Counter
 
 from django.contrib.gis.geos import Point
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 
 from builtup.models import Building, Property
 from watersupply.tests.factories import make_city, make_neighborhood, make_polygon
@@ -281,6 +281,7 @@ class HouseholdAssignmentTests(TestCase):
         self.assertEqual(households.assign_households()["dwellings"], 0)
 
 
+@tag("slow")
 class HouseholdDashboardTests(TestCase):
     """Neighborhood income history -> the dashboard's household stress, with the mortgage-rate slider."""
 

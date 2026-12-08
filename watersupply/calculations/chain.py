@@ -113,6 +113,18 @@ def energy_cost_EUR_yr(kwh_day, price_EUR_kWh):
     return kwh_day * DAYS_PER_YEAR * price_EUR_kWh
 
 
+def household_water_cost(consumption_L_d, household_size, tariff_EUR_m3):
+    """
+    (m3 a year, EUR a year) of a mean household: L/person/day x 365 / 1000 x persons x tariff. None without inputs.
+
+    DAG edge: Water_Tariff_Afford -> Income_Expenses
+    """
+    if consumption_L_d is None or not household_size or tariff_EUR_m3 is None:
+        return None
+    m3 = consumption_L_d * DAYS_PER_YEAR / 1000.0 * household_size
+    return m3, m3 * tariff_EUR_m3
+
+
 def share_pct(part, total):
     """part / total in percent, one decimal (0 without a total)."""
     return round(part / total * 100, 1) if total else 0

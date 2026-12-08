@@ -1,5 +1,5 @@
 """OSM walk/bike network import (importer/osm_network.py)."""
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 
 from importer import osm_network
 from importer.external_catalog import CATALOG_BY_KEY
@@ -105,6 +105,7 @@ class CatalogTests(SimpleTestCase):
                 self.assertLessEqual(set(values.values()), valid, key)
 
 
+@tag("slow")
 class SaveNetworkTests(TestCase):
     def test_reimport_replaces_the_edges_of_returned_ways(self):
         from builtup.models import NetworkEdge, NetworkNode

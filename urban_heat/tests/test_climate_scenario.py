@@ -9,7 +9,7 @@ from datetime import datetime
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 
 from urban_heat.calculations.chain import globe_temperature_c, stull_wet_bulb_c, wbgt_outdoor_c
 
@@ -252,6 +252,7 @@ class ScenarioHeatTests(TestCase):
         self.assertEqual(heat_inputs_changed(heat), ["land cover"])
 
 
+@tag("slow")
 class ScenarioRasterLabelTests(TestCase):
     """A scenario raster's label names the scenario, not only the observed hour it was shifted from."""
 

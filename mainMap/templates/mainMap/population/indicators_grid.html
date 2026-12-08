@@ -1,0 +1,166 @@
+{% load humanize l10n %}
+{% load indicator_help %}
+{% if indicators %}
+{% with p=indicators.profile %}
+<div class="grid" id="population-grid">
+
+  <!-- Household income: CBS history, projected after the last CBS year (dashed) -->
+  <div class="card is-headline wide" id="pop-income-card">
+    <div class="gauge-header">
+      <div class="card-icon">💶</div>
+      <div class="card-label">Household Income</div>
+      {% info_help "population.income" %}
+    </div>
+    {% if indicators.household_income %}
+    <div class="card-value">€ {{ indicators.household_income|intcomma }}<span class="card-unit"> / yr</span></div>
+    {% with c=indicators.income_chart %}
+    {% if c %}
+    <svg class="pi-chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img"
+         aria-label="Household income {{ c.first_year|unlocalize }} to {{ c.last_year|unlocalize }}{% if c.has_projection %}, projected after {{ c.last_observed_year|unlocalize }}{% endif %}">
+      {% for g in c.grid_h %}
+        <line class="pi-grid" x1="{{ c.x0 }}" x2="{{ c.x1 }}" y1="{{ g.y|unlocalize }}" y2="{{ g.y|unlocalize }}"/>
+        <text class="pi-tick" x="{{ c.tick_x }}" y="{{ g.text_y|unlocalize }}" text-anchor="end">{{ g.label }}</text>
+      {% endfor %}
+      {% for g in c.grid_v %}
+        <text class="pi-tick" x="{{ g.x|unlocalize }}" y="{{ c.label_y }}" text-anchor="middle">{{ g.label }}</text>
+      {% endfor %}
+      {% if c.observed_path %}<path class="pi-line" d="{{ c.observed_path }}"/>{% endif %}
+      {% if c.projected_path %}<path class="pi-line is-projected" d="{{ c.projected_path }}"/>{% endif %}
+      {% if c.marker %}
+        <line class="pi-marker" x1="{{ c.marker.x|unlocalize }}" x2="{{ c.marker.x|unlocalize }}" y1="{{ c.y0 }}" y2="{{ c.y1 }}"/>
+        <circle class="pi-dot" cx="{{ c.marker.x|unlocalize }}" cy="{{ c.marker.y|unlocalize }}" r="3"><title>{{ c.marker.year|unlocalize }}: € {{ c.marker.income|intcomma }}</title></circle>
+      {% endif %}
+    </svg>
+    <div class="pi-legend">
+      <span><i class="pi-swatch"></i>CBS</span>
+      {% if c.has_projection %}<span><i class="pi-swatch is-projected"></i>Trend projection</span>{% endif %}
+    </div>
+    {% endif %}
+    {% endwith %}
+    <div class="card-unit">
+      {{ indicators.year|unlocalize }}{% if indicators.income_projected %} (projected){% endif %} · standardised € {{ indicators.standardised_income|intcomma }} × equivalence {{ indicators.equivalence|unlocalize }}
+    </div>
+    {% else %}
+    <div class="pop-note">No income yet: import the neighborhood incomes (CBS_Income){% if not p.avgHouseholdSize %} and the neighborhoods' household figures{% endif %}.</div>
+    {% endif %}
+  </div>
+
+  <!-- Energy and water costs of a mean household -->
+  <div class="card is-headline wide" id="pop-expenses-card">
+    <div class="gauge-header">
+      <div class="card-icon">⚡</div>
+      <div class="card-label">Energy and Water Costs</div>
+      {% info_help "population.expenses" %}
+    </div>
+    {% if indicators.expenses_total is not None %}
+    <div class="card-value">€ {{ indicators.expenses_total|intcomma }}<span class="card-unit"> / household / yr</span></div>
+    {% if indicators.expense_bars %}
+    <div class="pe-bar" role="img" aria-label="{% for b in indicators.expense_bars %}{{ b.label }} € {{ b.eur }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+      {% for b in indicators.expense_bars %}<span class="is-{{ b.key }}" style="flex-grow:{{ b.pct|unlocalize }}"></span>{% endfor %}
+    </div>
+    <div class="pe-parts">
+      {% for b in indicators.expense_bars %}
+      <div class="pe-part is-{{ b.key }}">
+        <div class="pe-part-name">{{ b.label }}</div>
+        <div class="pe-part-value">€ {{ b.eur|intcomma }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if indicators.expense_quote_pct is not None %}
+    <dl class="pe-quotes">
+      <div><dt>Energy quote</dt><dd class="{% if indicators.energy_poor %}is-bad{% endif %}">{{ indicators.energy_quote_pct|unlocalize }}%</dd></div>
+      {% if indicators.water_quote_pct is not None %}<div><dt>Water quote</dt><dd>{{ indicators.water_quote_pct|unlocalize }}%</dd></div>{% endif %}
+      <div><dt>Together</dt><dd>{{ indicators.expense_quote_pct|unlocalize }}%</dd></div>
+    </dl>
+    {% if indicators.energy_poor %}<span class="threshold-tag bad">Above the {{ indicators.energy_poverty_pct|floatformat:0 }}% energy-poverty line</span>{% endif %}
+    {% endif %}
+    {% if indicators.energy_history %}
+    <table class="pe-history">
+      <caption>Energy cost of this household by tariff year</caption>
+      <tbody>
+        {% for e in indicators.energy_history %}
+        <tr>
+          <th scope="row">{{ e.year|unlocalize }}</th>
+          <td><span class="pe-history-bar" style="width:{{ e.pct_of_peak|unlocalize }}%"></span></td>
+          <td class="pe-history-value">€ {{ e.total|intcomma }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <div class="card-unit">
+      {% if indicators.energy %}{{ p.gasUse_m3|floatformat:0 }} m³ gas, {{ p.electricityUse_kWh|floatformat:0|intcomma }} kWh per dwelling · {{ indicators.tariff_year|unlocalize }} tariffs{% if indicators.energy_price_pct %} {% if indicators.energy_price_pct > 0 %}+{% endif %}{{ indicators.energy_price_pct|floatformat:0 }}%{% endif %}{% else %}No energy cost: import Neighborhood energy use (Wijken en Buurten 2024) and CBS_Energy_Tariffs{% endif %}
+      <br>{% if indicators.water_cost is not None %}{{ indicators.water_m3|unlocalize }} m³ water ({{ indicators.consumption_L_d|floatformat:0 }} L/person/day, {{ indicators.consumption_year|unlocalize }}) × € {{ indicators.water_tariff|floatformat:2 }}/m³{% else %}No water cost: needs Consumption Capita for the city and Metered Residential tariffs in the area{% endif %}
+    </div>
+    {% else %}
+    <div class="pop-note">No costs yet: import Neighborhood energy use (Wijken en Buurten 2024) and CBS consumer energy tariffs (CBS_Energy_Tariffs); water needs Consumption Capita and Metered Residential tariffs.</div>
+    {% endif %}
+  </div>
+
+  {% if p %}
+  <!-- Age structure -->
+  <div class="card wide" id="pop-age-card">
+    <div class="gauge-header">
+      <div class="card-icon">👥</div>
+      <div class="card-label">Age Structure</div>
+      {% info_help "population.age" %}
+    </div>
+    {% if p.dependency %}
+    <div class="card-value">{{ p.dependency.total|floatformat:0 }}<span class="card-unit"> dependents per 100 aged 15–64</span></div>
+    <div class="pa-bars">
+      {% for g in p.age_groups %}
+      <div class="pa-row">
+        <span class="pa-label">{{ g.label }}</span>
+        <span class="pa-track"><span class="pa-fill" style="width:{{ g.pct|default:0|floatformat:1|unlocalize }}%"></span></span>
+        <span class="pa-value">{{ g.pct|floatformat:1 }}%</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="card-unit">Young {{ p.dependency.young|floatformat:0 }} · old {{ p.dependency.old|floatformat:0 }} per 100{% if p.men_per_100_women %} · {{ p.men_per_100_women|floatformat:0 }} men per 100 women{% endif %}</div>
+    {% else %}
+    <div class="pop-note">No age groups yet: import Neighborhoods - Buurten again (CBS Wijken en Buurten).</div>
+    {% endif %}
+  </div>
+
+  <!-- Households -->
+  <div class="card" id="pop-households-card">
+    <div class="gauge-header">
+      <div class="card-icon">🏠</div>
+      <div class="card-label">Households</div>
+      {% info_help "population.households" %}
+    </div>
+    <div class="card-value">{{ p.households|default_if_none:"–"|intcomma }}</div>
+    <dl class="pe-quotes">
+      <div><dt>Persons each</dt><dd>{{ p.avgHouseholdSize|floatformat:2|default:"–" }}</dd></div>
+      <div><dt>Living alone</dt><dd>{% if p.onePersonHouseholds_pct is not None %}{{ p.onePersonHouseholds_pct|floatformat:0 }}%{% else %}–{% endif %}</dd></div>
+      <div><dt>With children</dt><dd>{% if p.householdsWithChildren_pct is not None %}{{ p.householdsWithChildren_pct|floatformat:0 }}%{% else %}–{% endif %}</dd></div>
+      <div><dt>Cars each</dt><dd>{{ p.carsPerHousehold|floatformat:2|default:"–" }}</dd></div>
+    </dl>
+    <div class="card-unit">{% if p.density %}{{ p.density|floatformat:0|intcomma }} residents per km² · {% endif %}{{ p.neighborhoods }} neighborhood{{ p.neighborhoods|pluralize }}</div>
+  </div>
+
+  <!-- Benefits -->
+  <div class="card" id="pop-welfare-card">
+    <div class="gauge-header">
+      <div class="card-icon">🤝</div>
+      <div class="card-label">Benefits</div>
+      {% info_help "population.welfare" %}
+    </div>
+    {% if p.social_assistance_per_1000 is not None or p.aow_per_1000 is not None %}
+    <dl class="pe-quotes">
+      <div><dt>Social assistance</dt><dd>{{ p.social_assistance_per_1000|floatformat:1|default:"–" }}</dd></div>
+      <div><dt>State pension</dt><dd>{{ p.aow_per_1000|floatformat:0|default:"–" }}</dd></div>
+    </dl>
+    <div class="card-unit">per 1 000 residents · {{ p.socialAssistance|default_if_none:"–"|intcomma }} and {{ p.aowRecipients|default_if_none:"–"|intcomma }} people{% if p.energy_source %} · {{ p.energy_source }}{% endif %}</div>
+    {% else %}
+    <div class="pop-note">No benefit counts yet: import Neighborhood energy use and benefits (Wijken en Buurten 2024).</div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+</div>
+{% endwith %}
+{% else %}
+<div class="pop-note">Select a city, district or neighbourhood on the map to see who lives there.</div>
+{% endif %}

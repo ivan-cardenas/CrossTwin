@@ -28,7 +28,7 @@ HEAVY = {"numpy", "scipy", "pandas", "geopandas", "rasterio", "rio_cogeo",
 STARTUP_NAMES = {"models.py", "signals.py", "apps.py", "admin.py", "urls.py"}
 STARTUP_PATHS = {"importer/utils.py", "mainMap/styles/rasterStyles.py"}
 
-TEST_ARGS = ["manage.py", "test", "--settings=DigitalTwin.settings_test", "--keepdb", "--noinput"]
+TEST_ARGS = ["manage.py", "test", "--settings=DigitalTwin.settings_test", "--keepdb", "--noinput", "--slow"]   # the DAG citation check is tagged slow; the hook must still run it
 TESTS = {
     "core/DAG.dot": "core.tests.test_dag",
     "core/dag_status.py": "core.tests.test_dag",

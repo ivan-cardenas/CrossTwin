@@ -78,6 +78,7 @@ graphify = [
 [dependency-groups]
 dev = [
     "ipykernel>=7.2.0",
+    "tblib>=3.2.2",
 ]
 
 [[tool.uv.index]]

@@ -2,6 +2,7 @@
 housing.signals.project_saved/project_deleted -> builtup/calculations/materialise.py
 (DAG edges New_Units -> Buildings, Streets -> Buildings) and the generator views.
 """
+from django.test import tag
 import json
 
 from django.contrib.auth import get_user_model
@@ -12,7 +13,7 @@ from physicalEnv.models import LandCoverVector, UrbanFabricCut
 from physicalEnv.tests.test_physicalenv import _UrbanFabricTestCase, _square
 
 PARAMS = {"typology": "row", "angle_deg": 0, "variation": 0}
-SITE = (200, 200, 500, 400)        # 300 m x 200 m inside the 1 km test city
+SITE = (200, 200, 320, 300)        # 120 m x 100 m inside the 1 km test city (small: generating is slow)
 
 
 def _wgs84(geom):
@@ -22,12 +23,13 @@ def _wgs84(geom):
     return json.loads(clone[0].geojson if clone.geom_type == "MultiPolygon" else clone.geojson)
 
 
+@tag("slow")
 class GeneratedNeighbourhoodTests(_UrbanFabricTestCase):
 
     def _project(self, status="completed", params=PARAMS, **kwargs):
         return HousingProject.objects.create(
             neighborhood=self.neighborhood, year=2026, year_expected_completion=2030,
-            project_name="Test wijk", project_area=60_000, project_units=250,
+            project_name="Test wijk", project_area=12_000, project_units=50,
             status=status, generator_params=params, geom=_square(*SITE), **kwargs)
 
     def _generated(self, project):
@@ -38,11 +40,11 @@ class GeneratedNeighbourhoodTests(_UrbanFabricTestCase):
     def test_a_completed_project_becomes_streets_buildings_and_dwellings(self):
         project = self._project()
         streets, buildings, dwellings = self._generated(project)
-        self.assertEqual(project._layout_result["buildings"], 252)
-        self.assertEqual(buildings.count(), 252)
-        self.assertEqual(dwellings.count(), 504)          # 3-floor row houses hold two flats each (dwelling_mode auto)
+        self.assertEqual(project._layout_result["buildings"], 42)
+        self.assertEqual(buildings.count(), 42)
+        self.assertEqual(dwellings.count(), 84)          # 3-floor row houses hold two flats each (dwelling_mode auto)
         self.assertTrue(dwellings.filter(name__contains="floor 1 unit 2").exists())
-        self.assertEqual(streets.count(), 5)
+        self.assertEqual(streets.count(), 2)
         self.assertTrue(all(pk < 0 for pk in buildings.values_list("pk", flat=True)))
         b = buildings.first()
         self.assertEqual((b.numberFloors, b.height_m, b.constructionYear, b.buildingType), (3, 9.0, 2030, "residential"))
@@ -52,7 +54,7 @@ class GeneratedNeighbourhoodTests(_UrbanFabricTestCase):
         fabric = LandCoverVector.objects.get(source_project=project.pk)
         roads = LandCoverVector.objects.filter(source_street__isnull=False)
         self.assertEqual(set(roads.values_list("source_street", flat=True)), set(streets.values_list("pk", flat=True)))
-        self.assertAlmostEqual(fabric.geom.area + sum(r.geom.area for r in roads), 300 * 200, delta=1)
+        self.assertAlmostEqual(fabric.geom.area + sum(r.geom.area for r in roads), 120 * 100, delta=1)
 
     def test_a_planned_project_has_no_buildings(self):
         project = self._project(status="planned")
@@ -81,9 +83,10 @@ class GeneratedNeighbourhoodTests(_UrbanFabricTestCase):
         self.assertEqual(set(Building.objects.filter(source_project=project.pk).values_list("pk", flat=True)), first_ids)
         project.generator_params = {**PARAMS, "typology": "detached"}
         project.save()
-        self.assertEqual(Building.objects.filter(source_project=project.pk).count(), 108)
+        self.assertEqual(Building.objects.filter(source_project=project.pk).count(), 18)
 
 
+@tag("slow")
 class GeneratorViewTests(_UrbanFabricTestCase):
 
     def setUp(self):

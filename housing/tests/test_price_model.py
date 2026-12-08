@@ -11,7 +11,7 @@ import numpy as np
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
-from django.test import Client, SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase, tag
 from django.urls import reverse
 from shapely.geometry import box
 
@@ -190,6 +190,7 @@ def synthetic(n=10, seed=1, noise=0.02, form="linear", spatial=0.0, cities=True,
 FAST = dict(permutations=99)
 
 
+@tag("slow")
 class HedonicFitTests(SimpleTestCase):
     def test_the_fit_recovers_known_betas(self):
         fit = price_model.fit_hedonic(synthetic(), **FAST)
@@ -646,6 +647,7 @@ class PropertyPriceTests(TestCase):
         self.assertContains(response, chain.PRICE_LABEL)
 
 
+@tag("slow")
 class PriceModelEndpointTests(TestCase):
     def setUp(self):
         self.staff = get_user_model().objects.create_user("staff", password="x", is_staff=True)

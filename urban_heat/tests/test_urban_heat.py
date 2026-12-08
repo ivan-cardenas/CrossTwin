@@ -1,4 +1,4 @@
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, tag
 from unittest import mock
 
 from urban_heat.calculations.indicators import WBGT_BANDS, classify_wbgt, get_thermal_indices, wbgt_color
@@ -546,6 +546,7 @@ class SolweigPipelineTests(TestCase):
         self.assertEqual(stale_results((0, 0, 10, 10))["thermal"], [])
 
 
+@tag("slow")
 class SolweigPetTests(SimpleTestCase):
     """pipeline.urban_pet on a 120 m window: a 15 m building block, grass on the west side."""
 
@@ -624,6 +625,7 @@ class SolweigPetTests(SimpleTestCase):
         self.assertLess(float(np.nanmax(wind)), 3.0)
 
 
+@tag("slow")
 class SolweigViewTests(TestCase):
     def test_calculating_needs_staff(self):
         from django.contrib.auth import get_user_model
