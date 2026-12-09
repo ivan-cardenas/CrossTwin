@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, TestCase
 
 from mainMap.views_population import _water_inputs
 from watersupply.calculations import chain, extraction
-from watersupply.models import MeteredResidential
+from watersupply.models import ExtractionWater, MeteredResidential
 
 from .factories import make_city, make_consumption_capita, make_neighborhood, make_users_location
 from .test_water_chain import make_source, make_well
@@ -94,6 +94,30 @@ class WellTariffTests(TestCase):
             userLocation=make_users_location(neighborhood=self.hood), installed_meters=10, functional_meters=10,
             collected_meters=10, userTariff_EUR_m3=1.25, userAffordability_PCT=3.0)
         self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2025)[1], 1.25)
+
+    def test_meter_tariff_is_inflated_from_its_tariff_year(self):
+        from Energy.models import ConsumerPriceIndex
+
+        for year, index in ((2023, 100.0), (2024, 110.0)):
+            ConsumerPriceIndex.objects.create(year=year, index=index)
+        MeteredResidential.objects.create(
+            userLocation=make_users_location(neighborhood=self.hood), installed_meters=10, functional_meters=10,
+            collected_meters=10, userTariff_EUR_m3=1.25, userAffordability_PCT=3.0)   # tariffYear defaults to 2023
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2023)[1], 1.25)
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2024)[1], 1.375)
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2025)[1], 1.375 * 1.02)
+
+    def test_well_cost_tariff_is_inflated_from_2023(self):
+        from Energy.models import ConsumerPriceIndex
+
+        for year, index in ((2023, 100.0), (2024, 110.0)):
+            ConsumerPriceIndex.objects.create(year=year, index=index)
+        self._well()
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2024)[1], 0.40 * 1.1)
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2023)[1], 0.40)
+        ExtractionWater.objects.update(costYear=2024)   # priced in 2024: 2024 is not inflated, 2023 is deflated
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2024)[1], 0.40)
+        self.assertAlmostEqual(_water_inputs(self.city, [self.hood.pk], 2023)[1], 0.40 / 1.1)
 
     def test_no_wells_no_tariff(self):
         self.assertIsNone(_water_inputs(self.city, [self.hood.pk], 2025)[1])

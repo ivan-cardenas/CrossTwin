@@ -206,6 +206,8 @@ class MeteredResidential(models.Model):
     functional_meters = models.IntegerField(help_text="Number of functional meters")
     collected_meters = models.IntegerField(help_text="Number of collected meters")
     userTariff_EUR_m3 = models.FloatField(help_text="in EUR per cubic meter")
+    tariffYear = models.IntegerField(
+        default=2023, help_text="Year the tariff is priced in; the Population panel inflates it with the CPI to other years")
     userAffordability_PCT = models.FloatField(help_text="in percent")
     
     consumption_m3_yr = models.FloatField(
@@ -556,6 +558,8 @@ class ExtractionWater(models.Model):
         null=True, blank=True,
         help_text="Total OPEX in EUR per m³ (labor+energy+chemicals+tax)"
     )
+    costYear = models.IntegerField(
+        default=2023, help_text="Year the stored per-m3 costs (labor, chemicals, tax, CO2, drought damage, CAPEX, stored energy) are priced in; the tariff inflates them with the CPI to other years")
     capex_EUR_m3 = models.FloatField(
         null=True, blank=True,
         help_text="Capital cost (CAPEX) of the well in EUR per m³ (annualised investment / yearly volume). Empty = the default of the year (chain.DEFAULT_CAPEX_EUR_M3: 0.140 from 2025)"

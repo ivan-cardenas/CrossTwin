@@ -301,6 +301,16 @@ $c$: litres per person per day (\code{ConsumptionCapita.for\_year} of the city);
 
 \textbf{DAG edge:} \dagedge{Water\_Tariff\_Afford $\rightarrow$ Income\_Expenses} --- \statuspartial{} (dashboard only)
 
+\subsection{Tariffs of other years --- \code{prices.tariff\_for\_year()}, \code{prices.project\_value()}}
+\textbf{Location:} \code{Energy/calculations/prices.py}.
+\[
+P_{y} = P_{y_0}\,\frac{\mathrm{CPI}(y)}{\mathrm{CPI}(y_0)},\qquad
+\mathrm{CPI}(y)=\mathrm{CPI}(y_L)\,(1+\pi)^{\,y-y_L}\ \text{for}\ y>y_L
+\]
+$P_{y_0}$: a tariff price of its observed year $y_0$ (energy: the nearest CBS 85592NED year, the observed tariff itself when $y$ is observed; water: \code{MeteredResidential.userTariff\_EUR\_m3} at its \code{tariffYear}, 2023); $\mathrm{CPI}$: CBS 83131NED, 2015 $=100$ (\code{ConsumerPriceIndex}); $y_L$: last published year; $\pi=2\,\%$: ECB medium-term target (\code{FUTURE\_INFLATION\_PCT}). Years before the first CPI year keep its index. The energy tax reduction (fixed by law) is not inflated. Market shocks (gas 2022) are only in the observed years: the CPI does not reproduce them.
+
+\textbf{DAG edges:} \dagedge{Energy\_Cost $\rightarrow$ Income\_Expenses}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ Income\_Expenses} --- \statuspartial{} (dashboard only)
+
 \subsection{Demographic profile --- \code{profile()}, \code{dependency\_ratios()}}
 \textbf{Location:} \code{administrative/calculations/demographics.py}
 

@@ -13,6 +13,7 @@ import logging
 from django.http import JsonResponse
 from django.shortcuts import render
 
+from Energy.calculations import prices
 from administrative.admin_units import ADMIN_LEVELS, city_of, neighborhoods_within, resolve_admin_unit
 from administrative.calculations.population import get_population, is_extrapolated, population_params
 from core.http import problem
@@ -24,54 +25,79 @@ logger = logging.getLogger(__name__)
 ENERGY_PRICE_PCT_MIN, ENERGY_PRICE_PCT_MAX = -50.0, 150.0
 
 
+def _cpi():
+    """{year: index} of the stored consumer price index (Energy.ConsumerPriceIndex); empty without one."""
+    from Energy.models import ConsumerPriceIndex
+
+    return dict(ConsumerPriceIndex.objects.values_list('year', 'index'))
+
+
 def _water_inputs(unit, neighborhood_ids, year, consumption_override=None):
     """(L per person per day, EUR/m3, consumption year) of the unit: ConsumptionCapita of its city, and the mean
-    MeteredResidential tariff of its neighborhoods weighted by functional meters; without one, the cost of a
-    m3 from the wells (watersupply.calculations.extraction.tariff_EUR_m3: labor, energy, chemicals, tax, CO2,
-    drought damage and CAPEX); None for what is missing.
+    MeteredResidential tariff of its neighborhoods weighted by functional meters, inflated with the CPI from its
+    tariffYear to `year` (Energy.calculations.prices); without one, the cost of a m3 from the wells
+    (watersupply.calculations.extraction.tariff_EUR_m3: labor, energy, chemicals, tax, CO2, drought damage and
+    CAPEX); None for what is missing.
 
     DAG edge: OPEX -> Water_Tariff_Afford (the well-cost fallback)"""
+    from Energy.calculations import prices
     from watersupply.calculations.extraction import tariff_EUR_m3
     from watersupply.models import ConsumptionCapita, MeteredResidential
 
     city = city_of(unit)
     consumption = ConsumptionCapita.for_year(city, year) if city else None
     num = den = 0.0
-    for tariff, meters in (MeteredResidential.objects.filter(userLocation__neighborhood_id__in=neighborhood_ids)
-                           .values_list('userTariff_EUR_m3', 'functional_meters')):
+    priced_year = None
+    for tariff, meters, tariff_year in (MeteredResidential.objects.filter(userLocation__neighborhood_id__in=neighborhood_ids)
+                                    .values_list('userTariff_EUR_m3', 'functional_meters', 'tariffYear')):
         if tariff is None:
             continue
         w = meters or 1
         num += tariff * w
         den += w
+        priced_year = max(priced_year or tariff_year, tariff_year)
+    cpi = _cpi()
+    metered = prices.project_value(num / den, priced_year, year, cpi) if den else None
+    wells = tariff_EUR_m3(year) if metered is None else None   # each well inflates its own costs from its costYear
     # the water panel's consumption slider (core/whatif_state.py) replaces the stored consumption
     return (consumption_override or (consumption.consumption_capita_L_d if consumption else None),
-            num / den if den else tariff_EUR_m3(year),
+            metered if metered is not None else wells,
             consumption.year if consumption else None)
 
 
-def _housing_costs(neighborhood_ids, weights, year, mortgage_rate=None):
+def _housing_costs(neighborhood_ids, weights, year, mortgage_rate=None, unit=None):
     """
     Monthly housing cost of a mean household of the unit (housing.calculations.chain.unit_housing_cost): per
     neighborhood the latest HousingAffordability row of `year` or earlier, its rent and mortgage payment
     as derived (rentUsed, mortgageUsed), else the typed medians, and its rental share. None without any.
     `mortgage_rate` (% a year, the housing panel's slider) re-prices the mortgage payment of every neighborhood
     with a house price (chain.median_mortgage, the annuity the stored payment uses); the others keep theirs.
+    The rent of a record older than `year` follows the city's rent index (housing rent curve: Pararius asking rent
+    carried on with the national series), its house price and mortgage payment the unit's house price index
+    (housing curve: WOZ value per m2 carried with the national CBS index): I(year) / I(the record's year). Where
+    a curve does not cover the two years the CPI is used.
     The result carries the rate behind the payment (`rate_pct`, the mean of the stored rates without a slider).
 
     DAG edges: Rent -> Income_Expenses, Mortgage -> Income_Expenses
     """
+    from Energy.calculations import prices
     from housing.calculations import chain as housing_chain
     from housing.models import HousingAffordability
 
+    cpi = _cpi()
+    hpi, rent_curve = _housing_curves(unit)
     rows, rates = {}, {}
     for aff in (HousingAffordability.objects.filter(neighborhood_id__in=neighborhood_ids, year__lte=year)
                 .order_by('neighborhood_id', '-year', '-id').distinct('neighborhood_id')):
+        # the record is priced in its own year: later years inflate it with the CPI
         rent = aff.rentUsed if aff.rentUsed is not None else aff.medianRent
+        rent = rent * _index_factor(rent_curve, aff.year, year, cpi) if rent is not None else None
+        price_factor = _index_factor(hpi, aff.year, year, cpi)
         mortgage = aff.mortgageUsed if aff.mortgageUsed is not None else aff.medianMortgage
+        mortgage = mortgage * price_factor if mortgage is not None else None   # the annuity is linear in the price
         rate = aff.mortgageRateUsed
         if mortgage_rate is not None and aff.medianHousePrice:
-            mortgage, rate = housing_chain.median_mortgage(aff.medianHousePrice, mortgage_rate), mortgage_rate
+            mortgage, rate = housing_chain.median_mortgage(aff.medianHousePrice * price_factor, mortgage_rate), mortgage_rate
         rows[aff.neighborhood_id] = (rent, mortgage, aff.rentalShareUsed)
         rates[aff.neighborhood_id] = rate
     cost = housing_chain.unit_housing_cost(rows, weights)
@@ -82,6 +108,36 @@ def _housing_costs(neighborhood_ids, weights, year, mortgage_rate=None):
         cost['year'] = max(a for a in HousingAffordability.objects.filter(
             neighborhood_id__in=rows, year__lte=year).values_list('year', flat=True))
     return cost
+
+
+def _housing_curves(unit):
+    """(house price index curve, rent index curve) of the unit from the housing app; None for what is missing."""
+    if unit is None:
+        return None, None
+    from housing.calculations import indicators as housing_indicators
+
+    try:
+        hpi = housing_indicators.build_curve(housing_indicators.calculate_price_history(unit))
+    except Exception:
+        logger.exception("Population panel: house price curve failed")
+        hpi = None
+    try:
+        rent = housing_indicators.calculate_rent_history(unit).get('curve')
+    except Exception:
+        logger.exception("Population panel: rent curve failed")
+        rent = None
+    return hpi, rent
+
+
+def _index_factor(curve, base_year, year, cpi):
+    """Price level of `year` over that of `base_year`: from the housing `curve` when it holds both years, else the
+    CPI (1.0 without one)."""
+    from housing.calculations import chain as housing_chain
+
+    value, base = housing_chain.hpi_at(curve, year)[0], housing_chain.hpi_at(curve, base_year)[0]
+    if value and base:
+        return value / base
+    return prices.inflation_factor(cpi, base_year, year) or 1.0
 
 
 def _tenure_factors(unit, year, housing):
@@ -97,6 +153,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consump
                         mortgage_rate=None, tenure=None):
     """All stored inputs of the panel for one unit; None when the unit is unknown."""
     from administrative.calculations.demographics import unit_profile
+    from Energy.calculations import prices
     from Energy.calculations.chain import tariff_dict
     from Energy.models import EnergyTariff
     from housing.calculations.households import income_histories
@@ -111,7 +168,8 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consump
         logger.exception("Population panel: income histories failed")
         histories = {}
     consumption_L_d, water_tariff, water_year = _water_inputs(unit, list(hoods), year, consumption_override)
-    housing = _housing_costs(list(hoods), hoods, year, mortgage_rate)
+    tariff_history = [tariff_dict(t) for t in EnergyTariff.objects.order_by('year')]
+    housing = _housing_costs(list(hoods), hoods, year, mortgage_rate, unit)
     return {
         'adminUnit': unit,
         'population': get_population(unit, year, pop_scenario, pop_growth),
@@ -120,8 +178,9 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consump
         'profile': unit_profile(unit),
         'histories': histories,
         'weights': hoods,
-        'tariff': tariff_dict(EnergyTariff.for_year(year)),
-        'tariff_history': [tariff_dict(t) for t in EnergyTariff.objects.order_by('year')],
+        # the observed tariff of the year, else the nearest one inflated with the CPI to the year
+        'tariff': prices.tariff_for_year(tariff_history, year, _cpi()),
+        'tariff_history': tariff_history,
         'consumption_L_d': consumption_L_d,
         'consumption_year': water_year,
         'consumption_whatif': bool(consumption_override),
@@ -137,7 +196,7 @@ def _scaled_tariff(tariff, pct):
     if not tariff or not pct:
         return tariff
     factor = 1.0 + pct / 100.0
-    return {k: (v * factor if k not in ('year', 'taxReduction_EUR_yr') else v) for k, v in tariff.items()}
+    return {k: (v * factor if k not in prices.NON_PRICE_FIELDS else v) for k, v in tariff.items()}
 
 
 def _income_points(histories, weights, year, scale):
@@ -237,6 +296,8 @@ def _build_indicators(data, year, energy_price_pct=0.0):
         # expenses
         'energy_price_pct': energy_price_pct,
         'tariff_year': tariff['year'] if tariff else None,
+        'tariff_projected': bool(tariff and tariff.get('projected')),
+        'tariff_price_year': tariff.get('price_year') if tariff else None,
         'energy': {k: round(v) for k, v in energy.items()} if energy else None,
         'energy_history': energy_history,
         'water_m3': round(water_m3, 1) if water_m3 is not None else None,

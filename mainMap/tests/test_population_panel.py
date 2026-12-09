@@ -96,6 +96,37 @@ class PopulationPanelTests(TestCase):
         defaults.update(kw)
         return HousingAffordability.objects.create(**defaults)
 
+    def test_rent_and_mortgage_follow_the_year_with_the_cpi(self):
+        from Energy.models import ConsumerPriceIndex
+
+        for year, index in ((2024, 100.0), (2025, 110.0)):
+            ConsumerPriceIndex.objects.create(year=year, index=index)
+        aff = self._affordability(year=2024)
+        ind = self._get(tenure='renter').context['indicators']   # the panel's year is 2025
+        self.assertEqual(ind['housing_monthly'], round(aff.rentUsed * 1.1))
+        self.assertEqual(self._get(tenure='owner').context['indicators']['housing_monthly'],
+                         round(aff.mortgageUsed * 1.1))
+
+    def test_rent_follows_the_rent_index_of_the_housing_app(self):
+        aff = self._affordability(year=2024)
+        rent_curve = {'observed': [(2024, 100.0), (2025, 105.0)], 'projected': []}
+        with mock.patch('mainMap.views_population._housing_curves', return_value=(None, rent_curve)):
+            ind = self._get(tenure='renter').context['indicators']
+        self.assertEqual(ind['housing_monthly'], round(aff.rentUsed * 1.05))
+
+    def test_mortgage_follows_the_house_price_index_of_the_housing_app(self):
+        from Energy.models import ConsumerPriceIndex
+
+        ConsumerPriceIndex.objects.create(year=2024, index=100.0)
+        ConsumerPriceIndex.objects.create(year=2025, index=110.0)
+        aff = self._affordability(year=2024)
+        curve = {'observed': [(2024, 100.0), (2025, 120.0)], 'projected': [], 'base_year': 2019, 'growth_pct': None}
+        with mock.patch('mainMap.views_population._housing_curves', return_value=(curve, None)):
+            ind = self._get(tenure='owner').context['indicators']
+            rent = self._get(tenure='renter').context['indicators']
+        self.assertEqual(ind['housing_monthly'], round(aff.mortgageUsed * 1.2))   # the index, not the CPI
+        self.assertEqual(rent['housing_monthly'], round(aff.rentUsed * 1.1))       # no rent curve: the CPI
+
     def test_a_household_pays_rent_or_mortgage_never_both(self):
         without = self._get().context['indicators']
         self.assertIsNone(without['housing_monthly'])

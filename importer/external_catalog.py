@@ -665,6 +665,18 @@ EXTERNAL_DATA_CATALOG = [
         "enabled": True,
     },
     {
+        "key": "CBS_CPI",
+        "source": "CBS",
+        "category": "Demographics",
+        "name": "Consumer price index, national (CBS 83131NED)",
+        "description": "CBS consumer price index (all households, 2015 = 100) per year. Inflates the energy and water tariffs of the Population panel to the years beyond their observation, so the cost shares follow the year.",
+        "target_model": "Energy.ConsumerPriceIndex",
+        "table_id": "83131NED",
+        "format": "odata_cpi",
+        "requires_bbox": False,
+        "enabled": True,
+    },
+    {
         "key": "pdok_postcode4",
         "source": "CBS",
         "category": "Administrative boundaries",

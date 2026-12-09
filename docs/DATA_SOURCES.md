@@ -6,7 +6,7 @@ do not edit by hand. Stored rows record their own source (dataset key, scene, st
 
 ## 1. Importer catalog (Retrieve Data from APIs)
 
-98 datasets from 12 providers.
+99 datasets from 12 providers.
 
 ### Publieke Dienstverlening Op de Kaart
 
@@ -43,6 +43,7 @@ Dutch national statistics data platform. Open data, no authentication required. 
 | `pdok_neighborhoods` | Neighborhoods - Buurten | Administrative boundaries | `administrative.Neighborhood` | https://service.pdok.nl/cbs/wijkenbuurten/2025/wfs/v1_0 (`wijkenbuurten:buurten`) |
 | `pdok_postcode4` | Postcode areas - PC4 | Administrative boundaries | `administrative.Postcode4` | https://service.pdok.nl/cbs/postcode4/2023/wfs/v1_0 (`postcode4:postcode4`) |
 | `pdok_postcode6` | Postcode areas - PC6 | Administrative boundaries | `administrative.Postcode6` | https://service.pdok.nl/cbs/postcode6/2023/wfs/v1_0 (`postcode6:postcode6`) |
+| `CBS_CPI` | Consumer price index, national (CBS 83131NED) | Demographics | `Energy.ConsumerPriceIndex` | CBS table `83131NED` |
 | `CBS_Energy_Tariffs` | Consumer energy tariffs, national (CBS 85592NED) | Demographics | `Energy.EnergyTariff` | CBS table `85592NED` |
 | `CBS_PopulationForecast` | Population forecast 2023-2050 (85173NED) | Demographics | `administrative.PopulationProjection` | CBS table `85173NED` |
 | `pdok_neighborhoods_energy` | Neighborhood energy use and benefits (Wijken en Buurten 2024) | Demographics | `administrative.Neighborhood` | https://service.pdok.nl/cbs/wijkenbuurten/2024/wfs/v1_0 (`wijkenbuurten:buurten`) |
@@ -210,6 +211,7 @@ Dutch national institute for public health and the environment. Open WFS data, n
 | Pararius rent report: asking rent per m2, large cities (Flourish chart 30423398) | Pararius | https://flo.uri.sh/visualisation/30423398/embed | importer/pararius_rent.py (PARARIUS_RENT) -> housing.MarketRent; housing/calculations/tenure.py | Quarterly asking rent per m2 per month of 37 cities and the national mean, from Q1 2021. Commercial figures published by Pararius: keep the source label; the chart is read from the public embed page. |
 | CBS StatLine 85773ENG: existing own homes, price indices 2020=100 | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85773ENG/TypedDataSet | importer/cbs_hpi.py (CBS_HPI) -> housing.HousePriceIndex | National annual price index of the selling prices, homes sold and average purchase price. |
 | CBS StatLine 85592NED: Gemiddelde energietarieven voor consumenten | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/85592NED/TypedDataSet | importer/cbs_energy_tariffs.py (CBS_Energy_Tariffs) -> Energy.EnergyTariff; Energy/calculations/chain.py::household_energy_cost | National mean consumer gas and electricity tariffs per year incl. VAT: transport and fixed charges, contract price, energy tax (+ ODE), tax reduction. |
+| CBS StatLine 83131NED: Consumentenprijzen; prijsindex 2015=100 | Statistics Netherlands (CBS) | https://opendata.cbs.nl/ODataApi/OData/83131NED/TypedDataSet | importer/cbs_cpi.py (CBS_CPI) -> Energy.ConsumerPriceIndex; Energy/calculations/prices.py | National annual consumer price index (all households, 2015 = 100); inflates the energy and water tariffs to other years. Years after the last published one continue at 2 % a year (ECB medium-term target). |
 | DNB MFI interest rate statistics (household deposits and loans, month) | De Nederlandsche Bank | https://www.dnb.nl/en/statistics/ (downloaded JSON export, table 5_2_7_1_BVR) | importer/dnb_mortgage.py (DNB_MORTGAGE_RATE) -> housing.MortgageRate | Monthly interest rates on loans for house purchase, new business and outstanding, by maturity and rate fixation. |
 | Overpass API (OpenStreetMap) | OpenStreetMap contributors (ODbL) | https://overpass-api.de/api/interpreter (`OVERPASS_URL`, mirrors in `OVERPASS_MIRRORS`) | importer (osm_* entries) | Parks, water bodies, amenities, trees. |
 | BIJ12 Informatiekaart Natuur | BIJ12 (joint provinces) | https://ogc-geoservices.bij12.nl/geoserver/IMNa_IKN/wfs (`IMNa_IKN:natuur_netwerk_nederland`) | importer (bij12_nnn) -> builtup/calculations/site.py | Natuurnetwerk Nederland; the neighbourhood generator keeps buildings out of it. |

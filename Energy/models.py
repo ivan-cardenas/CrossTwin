@@ -69,6 +69,26 @@ class EnergyTariff(models.Model):
         verbose_name_plural = "Energy tariffs"
 
 
+class ConsumerPriceIndex(models.Model):
+    """
+    National consumer price index (all households, all spending) of a year: CBS StatLine 83131NED, 2015 = 100
+    (catalog CBS_CPI, importer/cbs_cpi.py). Inflates the household tariffs (energy, water) to the years beyond
+    their observation: Energy/calculations/prices.py.
+    """
+    year = models.IntegerField(unique=True)
+    index = models.FloatField(help_text="CPI, 2015 = 100")
+    change_pct = models.FloatField(null=True, blank=True, help_text="Change against the previous year, %")
+    cbsTable = models.CharField(max_length=20, default="83131NED", help_text="CBS table the index comes from")
+    last_updated = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"CPI {self.year}: {self.index}"
+
+    class Meta:
+        verbose_name = "Consumer price index"
+        verbose_name_plural = "Consumer price index"
+
+
 class EnergyEfficiencyLabels(models.Model):
     id = models.AutoField(primary_key=True)
     label = models.CharField(max_length=10, choices=[('A+++', 'A+++'),('A++', 'A++'), ('A+', 'A+'), ('A', 'A'), ('B', 'B'), ('C', 'C'), ('D', 'D'), ('E', 'E'), ('F', 'F'), ('G', 'G')],

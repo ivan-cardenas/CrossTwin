@@ -27,6 +27,7 @@ DAG edges: Total_Water_Demand -> Total_Extraction
 from django.db.models import F, FloatField, Sum
 from django.db.models.expressions import ExpressionWrapper
 
+from Energy.calculations import prices
 from watersupply.calculations import chain
 
 
@@ -67,11 +68,14 @@ def well_volume_m3_d(well):
     return None
 
 
-def well_cost_EUR_m3(well, year):
+def well_cost_EUR_m3(well, year, cpi=None):
     """
     Full cost of a m3 of one well in `year`: labor, energy, chemicals, tax, CO2, drought damage and CAPEX
     (chain.well_cost_EUR_m3). The energy share is derived from the pump (rate x hours x the electricity price
     of the well's province and year / volume) when the pump data exist, else the stored energy_EUR_m3.
+    The stored costs are priced in the well's `costYear` and inflated with the CPI `cpi` ({year: index}, default the
+    stored Energy.ConsumerPriceIndex) to `year`; the pump energy (the year's electricity price) and the default
+    CAPEX of the year are already that year's and are not.
 
     DAG edge: OPEX -> Water_Tariff_Afford
     """
@@ -86,11 +90,19 @@ def well_cost_EUR_m3(well, year):
         energy = chain.pump_energy_EUR_m3(
             well.pumpEnergyRate_kWh_h, well.effective_hours(), volume,
             ElectricityCost.price(province_id, year, DEFAULT_ELECTRICITY_EUR_KWH))
+    if cpi is None:
+        from Energy.models import ConsumerPriceIndex
+
+        cpi = dict(ConsumerPriceIndex.objects.values_list('year', 'index'))
+
+    def priced(value):   # a stored cost in the prices of `year`
+        return prices.project_value(value, well.costYear, year, cpi)
+
     if energy is None:
-        energy = well.energy_EUR_m3
-    capex = well.capex_EUR_m3 if well.capex_EUR_m3 is not None else chain.default_capex_EUR_m3(year)
-    return chain.well_cost_EUR_m3(well.labor_EUR_m3, energy, well.chemicals_EUR_m3, well.tax_EUR_m3,
-                                  well.co2_cost_EUR_m3, well.drought_damage_EUR_m3, capex)
+        energy = priced(well.energy_EUR_m3)
+    capex = priced(well.capex_EUR_m3) if well.capex_EUR_m3 is not None else chain.default_capex_EUR_m3(year)
+    return chain.well_cost_EUR_m3(priced(well.labor_EUR_m3), energy, priced(well.chemicals_EUR_m3), priced(well.tax_EUR_m3),
+                                  priced(well.co2_cost_EUR_m3), priced(well.drought_damage_EUR_m3), capex)
 
 
 def tariff_EUR_m3(year):
@@ -102,9 +114,11 @@ def tariff_EUR_m3(year):
 
     DAG edge: OPEX -> Water_Tariff_Afford
     """
+    from Energy.models import ConsumerPriceIndex
     from watersupply.models import ExtractionWater
 
-    rows = [(well_cost_EUR_m3(w, year), well_volume_m3_d(w))
+    cpi = dict(ConsumerPriceIndex.objects.values_list('year', 'index'))
+    rows = [(well_cost_EUR_m3(w, year, cpi), well_volume_m3_d(w))
             for w in ExtractionWater.objects.filter(is_active=True)]
     rows = [(cost, volume) for cost, volume in rows if volume]
     if any(cost is None for cost, _ in rows):

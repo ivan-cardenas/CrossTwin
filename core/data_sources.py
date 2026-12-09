@@ -71,6 +71,11 @@ OTHER_SOURCES = [
      "https://opendata.cbs.nl/ODataApi/OData/85592NED/TypedDataSet",
      "importer/cbs_energy_tariffs.py (CBS_Energy_Tariffs) -> Energy.EnergyTariff; Energy/calculations/chain.py::household_energy_cost",
      "National mean consumer gas and electricity tariffs per year incl. VAT: transport and fixed charges, contract price, energy tax (+ ODE), tax reduction."),
+    ("CBS StatLine 83131NED: Consumentenprijzen; prijsindex 2015=100", "Statistics Netherlands (CBS)",
+     "https://opendata.cbs.nl/ODataApi/OData/83131NED/TypedDataSet",
+     "importer/cbs_cpi.py (CBS_CPI) -> Energy.ConsumerPriceIndex; Energy/calculations/prices.py",
+     "National annual consumer price index (all households, 2015 = 100); inflates the energy and water tariffs to other years. "
+     "Years after the last published one continue at 2 % a year (ECB medium-term target)."),
     ("DNB MFI interest rate statistics (household deposits and loans, month)", "De Nederlandsche Bank",
      "https://www.dnb.nl/en/statistics/ (downloaded JSON export, table 5_2_7_1_BVR)",
      "importer/dnb_mortgage.py (DNB_MORTGAGE_RATE) -> housing.MortgageRate",

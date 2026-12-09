@@ -3187,6 +3187,10 @@ def import_dataset(
         from . import cbs_energy_tariffs
         return cbs_energy_tariffs.fetch(dataset, bbox)
 
+    elif source == "CBS" and fmt == "odata_cpi":
+        from . import cbs_cpi
+        return cbs_cpi.fetch(dataset, bbox)
+
     elif source == "CBS" and fmt == "odata_hpi":
         from . import cbs_hpi
         return cbs_hpi.fetch(dataset, bbox)
