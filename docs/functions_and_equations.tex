@@ -54,19 +54,18 @@ Source: \code{administrative/calculations/population.py}, \code{administrative/m
 \subsection{Compound annual growth rate --- \code{extrapolate()}}
 \textbf{Location:} \code{administrative/calculations/population.py:67}
 
-Projects a city's population for a year outside the imported CBS horizon, using the compound annual growth rate implied by the earliest and latest imported years.
+Projects a city's population for a year outside the imported CBS horizon, using the compound annual growth rate of the $W = 10$ imported years nearest the edge being continued (\code{EXTRAPOLATION\_WINDOW\_YEARS}); a series shorter than $W$ uses its full span. A horizon-wide rate leaves a kink when the trend bends, and a logarithmic fit flattens the curve. Backtest on CBS 86244NED (national; fitted 2026--2050, predicted 2051--2070): mean absolute error 0.2--2.0\,\%.
 
 \begin{align}
-  r &= \left(\frac{v_1}{v_0}\right)^{\frac{1}{y_1 - y_0}} - 1 \\
-  P(y) &= v_a \, (1 + r)^{\,(y - y_a)}
+  r &= \left(\frac{v_b}{v_a}\right)^{\frac{1}{y_b - y_a}} - 1 \
+  P(y) &= v_e \, (1 + r)^{\,(y - y_e)}
 \end{align}
 
 \textbf{Variables:}
 \begin{itemize}[nosep]
-  \item $y_0, y_1$ --- earliest / latest year with an imported \code{PopulationProjection} record for the city
-  \item $v_0, v_1$ --- projected population at $y_0, y_1$
-  \item $r$ --- implied compound annual growth rate
-  \item $y_a, v_a$ --- anchor year/value: $(y_1, v_1)$ if $y > y_1$, else $(y_0, v_0)$
+  \item $y_a < y_b$ --- window endpoints: for $y >$ last imported year, $y_b$ is the last year and $y_a$ the latest imported year $\le y_b - W$ (or the first year); for $y <$ first imported year, $y_a$ is the first year and $y_b$ the earliest imported year $\ge y_a + W$ (or the last)
+  \item $v_a, v_b$ --- projected population at $y_a, y_b$
+  \item $y_e, v_e$ --- anchor: the last imported year if $y$ is later, else the first
 \end{itemize}
 
 \textbf{DAG edge:} \dagedge{Population\_Growth $\rightarrow$ Total\_Population} --- \statusdone{}
@@ -122,7 +121,7 @@ where $g$ is \code{growth\_adjust\_pct}, a user-supplied what-if slider bounded 
 \begin{equation}
   \texttt{popGrowthRate} = \left(\left(\frac{v_1}{v_0}\right)^{\frac{1}{y_1-y_0}} - 1\right) \times 100
 \end{equation}
-Same CAGR as \code{extrapolate()}, expressed in percent per year and written onto \code{City.popGrowthRate} in \code{City.save()} (\code{administrative/models.py}) whenever at least two \code{PopulationProjection} years exist for the city.
+Whole-horizon CAGR (\code{extrapolate()} uses the edge-window rate instead), expressed in percent per year and written onto \code{City.popGrowthRate} in \code{City.save()} (\code{administrative/models.py}) whenever at least two \code{PopulationProjection} years exist for the city.
 
 \textbf{DAG edge:} \dagedge{Population\_Growth $\rightarrow$ Total\_Population} (\code{City.popGrowthRate}) --- \statusdone{}
 

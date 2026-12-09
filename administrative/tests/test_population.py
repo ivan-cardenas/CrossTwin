@@ -1,3 +1,4 @@
+import math
 from django.test import TestCase
 
 from watersupply.tests.factories import make_city, make_district, make_neighborhood, make_province
@@ -182,19 +183,25 @@ class ExtrapolationTests(TestCase):
         self.assertIsNone(extrapolate({}, 2060))
         self.assertIsNone(extrapolate({2030: 12000}, 2060))
 
-    def test_none_when_the_starting_value_is_not_positive(self):
-        self.assertIsNone(extrapolate({2025: 0, 2050: 12000}, 2060))
-
-    def test_extrapolates_forward_at_the_implied_growth_rate(self):
-        # 10 000 -> 12 000 over 25 years: 25-year CAGR carried 10 more years.
+    def test_two_points_give_their_exact_growth_rate(self):
         series = {2025: 10000, 2050: 12000}
         growth = (12000 / 10000) ** (1 / 25) - 1
         self.assertAlmostEqual(extrapolate(series, 2060), 12000 * (1 + growth) ** 10)
-
-    def test_extrapolates_backward_at_the_same_rate(self):
-        series = {2025: 10000, 2050: 12000}
-        growth = (12000 / 10000) ** (1 / 25) - 1
         self.assertAlmostEqual(extrapolate(series, 2020), 10000 * (1 + growth) ** -5)
+
+    def test_none_when_a_value_is_not_positive(self):
+        self.assertIsNone(extrapolate({2025: 0, 2050: 12000}, 2060))
+
+    def test_forward_extrapolation_continues_the_last_ten_years(self):
+        # Rises then declines; the 2040-2050 slope (not the 2023-2050 average) carries on.
+        series = {2023: 161200, 2040: 162800, 2050: 158200}
+        rate = (158200 / 162800) ** (1 / 10) - 1
+        self.assertAlmostEqual(extrapolate(series, 2100), 158200 * (1 + rate) ** 50)
+
+    def test_backward_extrapolation_continues_the_first_ten_years(self):
+        series = {2023: 100, 2033: 110, 2050: 200}
+        rate = (110 / 100) ** (1 / 10) - 1
+        self.assertAlmostEqual(extrapolate(series, 2020), 100 * (1 + rate) ** -3)
 
     def test_year_inside_the_range_is_not_extrapolated_here(self):
         # extrapolate() always projects from the endpoints; callers only use it
