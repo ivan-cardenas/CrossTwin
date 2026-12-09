@@ -698,8 +698,11 @@ def compute_indicators(level, location, year, params):
 
 
 def housing_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
-    data, indicators = compute_indicators(level, location, year, request.GET)
+    from core import whatif_state
+
+    params = whatif_state.params(request)
+    pop_scenario, pop_growth = population_params(params)
+    data, indicators = compute_indicators(level, location, year, params)
 
     context = {
         'adminUnit': data['adminUnit'],
@@ -719,8 +722,11 @@ def housing_indicators(request, level, location, year):
 
 
 def recalculate_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
-    _, indicators = compute_indicators(level, location, year, request.GET)
+    from core import whatif_state
+
+    params = whatif_state.params(request)
+    pop_scenario, pop_growth = population_params(params)
+    _, indicators = compute_indicators(level, location, year, params)
 
     return render(request, 'housing/partials/indicators_grid.html', {
         'indicators': indicators, 'level': level, 'location': location, 'year': year,

@@ -24,9 +24,14 @@ logger = logging.getLogger(__name__)
 ENERGY_PRICE_PCT_MIN, ENERGY_PRICE_PCT_MAX = -50.0, 150.0
 
 
-def _water_inputs(unit, neighborhood_ids, year):
+def _water_inputs(unit, neighborhood_ids, year, consumption_override=None):
     """(L per person per day, EUR/m3, consumption year) of the unit: ConsumptionCapita of its city, and the mean
-    MeteredResidential tariff of its neighborhoods weighted by functional meters; None for what is missing."""
+    MeteredResidential tariff of its neighborhoods weighted by functional meters; without one, the cost of a
+    m3 from the wells (watersupply.calculations.extraction.tariff_EUR_m3: labor, energy, chemicals, tax, CO2,
+    drought damage and CAPEX); None for what is missing.
+
+    DAG edge: OPEX -> Water_Tariff_Afford (the well-cost fallback)"""
+    from watersupply.calculations.extraction import tariff_EUR_m3
     from watersupply.models import ConsumptionCapita, MeteredResidential
 
     city = city_of(unit)
@@ -39,12 +44,57 @@ def _water_inputs(unit, neighborhood_ids, year):
         w = meters or 1
         num += tariff * w
         den += w
-    return (consumption.consumption_capita_L_d if consumption else None,
-            num / den if den else None,
+    # the water panel's consumption slider (core/whatif_state.py) replaces the stored consumption
+    return (consumption_override or (consumption.consumption_capita_L_d if consumption else None),
+            num / den if den else tariff_EUR_m3(year),
             consumption.year if consumption else None)
 
 
-def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth):
+def _housing_costs(neighborhood_ids, weights, year, mortgage_rate=None):
+    """
+    Monthly housing cost of a mean household of the unit (housing.calculations.chain.unit_housing_cost): per
+    neighborhood the latest HousingAffordability row of `year` or earlier, its rent and mortgage payment
+    as derived (rentUsed, mortgageUsed), else the typed medians, and its rental share. None without any.
+    `mortgage_rate` (% a year, the housing panel's slider) re-prices the mortgage payment of every neighborhood
+    with a house price (chain.median_mortgage, the annuity the stored payment uses); the others keep theirs.
+    The result carries the rate behind the payment (`rate_pct`, the mean of the stored rates without a slider).
+
+    DAG edges: Rent -> Income_Expenses, Mortgage -> Income_Expenses
+    """
+    from housing.calculations import chain as housing_chain
+    from housing.models import HousingAffordability
+
+    rows, rates = {}, {}
+    for aff in (HousingAffordability.objects.filter(neighborhood_id__in=neighborhood_ids, year__lte=year)
+                .order_by('neighborhood_id', '-year', '-id').distinct('neighborhood_id')):
+        rent = aff.rentUsed if aff.rentUsed is not None else aff.medianRent
+        mortgage = aff.mortgageUsed if aff.mortgageUsed is not None else aff.medianMortgage
+        rate = aff.mortgageRateUsed
+        if mortgage_rate is not None and aff.medianHousePrice:
+            mortgage, rate = housing_chain.median_mortgage(aff.medianHousePrice, mortgage_rate), mortgage_rate
+        rows[aff.neighborhood_id] = (rent, mortgage, aff.rentalShareUsed)
+        rates[aff.neighborhood_id] = rate
+    cost = housing_chain.unit_housing_cost(rows, weights)
+    if cost:
+        known = [(r, weights.get(pk) or 1) for pk, r in rates.items() if r is not None]
+        cost['rate_pct'] = (sum(r * w for r, w in known) / sum(w for _, w in known)) if known else None
+        cost['rate_whatif'] = mortgage_rate is not None
+        cost['year'] = max(a for a in HousingAffordability.objects.filter(
+            neighborhood_id__in=rows, year__lte=year).values_list('year', flat=True))
+    return cost
+
+
+def _tenure_factors(unit, year, housing):
+    """(renters, owners) factors on the area's household income (CBS tenure incomes of the city); None without."""
+    from housing.calculations.affordability import tenure_factors
+
+    city = city_of(unit)
+    share = housing.get('rental_share') if housing else None
+    return tenure_factors(city.pk, year, share) if city else None
+
+
+def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consumption_override=None,
+                        mortgage_rate=None, tenure=None):
     """All stored inputs of the panel for one unit; None when the unit is unknown."""
     from administrative.calculations.demographics import unit_profile
     from Energy.calculations.chain import tariff_dict
@@ -60,7 +110,8 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth):
     except Exception:
         logger.exception("Population panel: income histories failed")
         histories = {}
-    consumption_L_d, water_tariff, water_year = _water_inputs(unit, list(hoods), year)
+    consumption_L_d, water_tariff, water_year = _water_inputs(unit, list(hoods), year, consumption_override)
+    housing = _housing_costs(list(hoods), hoods, year, mortgage_rate)
     return {
         'adminUnit': unit,
         'population': get_population(unit, year, pop_scenario, pop_growth),
@@ -73,6 +124,10 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth):
         'tariff_history': [tariff_dict(t) for t in EnergyTariff.objects.order_by('year')],
         'consumption_L_d': consumption_L_d,
         'consumption_year': water_year,
+        'consumption_whatif': bool(consumption_override),
+        'housing': housing,
+        'tenure_request': tenure,
+        'tenure_factors': _tenure_factors(unit, year, housing),
         'water_tariff': water_tariff,
     }
 
@@ -105,7 +160,8 @@ def _build_indicators(data, year, energy_price_pct=0.0):
     """
     Pure: the panel's indicators from the stored inputs and the energy price what-if (% on every tariff component).
 
-    DAG edges: Energy_Cost -> Income_Expenses, Water_Tariff_Afford -> Income_Expenses (dashboard)
+    DAG edges: Energy_Cost -> Income_Expenses, Water_Tariff_Afford -> Income_Expenses,
+               Rent -> Income_Expenses, Mortgage -> Income_Expenses (dashboard)
     """
     from Energy.calculations import chain as energy_chain
     from housing.calculations import chain as housing_chain
@@ -139,14 +195,33 @@ def _build_indicators(data, year, energy_price_pct=0.0):
 
     energy_total = energy['total'] if energy else None
     total = (energy_total or 0) + (water_cost or 0) if (energy_total is not None or water_cost is not None) else None
+    # All fixed costs per month of a household of one tenure: its rent (renter) or its mortgage payment (owner)
+    # + gas, electricity and water (a year / 12). A household pays one of the two, never a blend.
+    housing = data.get('housing') or {}
+    tenure = housing_chain.choose_tenure(data.get('tenure_request'), housing.get('rent'), housing.get('mortgage'),
+                                         housing.get('rental_share'))
+    housing_monthly = {housing_chain.TENURE_RENTER: housing.get('rent'),
+                       housing_chain.TENURE_OWNER: housing.get('mortgage')}.get(tenure)
+    # the tenure's own income (CBS incomes of renters and owners) when known, else the area's household income
+    factors = data.get('tenure_factors')
+    tenure_income = household_income
+    if household_income and factors and tenure:
+        tenure_income = household_income * factors[0 if tenure == housing_chain.TENURE_RENTER else 1]
+    monthly_total = ((total or 0) / 12 + (housing_monthly or 0)
+                     if (total is not None or housing_monthly is not None) else None)
     bars = []
-    if total:
-        for key, label, value in (('gas', 'Gas', energy and energy['gas']), ('electricity', 'Electricity', energy and max(energy['electricity'], 0)),
-                                  ('water', 'Water', water_cost)):
+    if monthly_total:
+        for key, label, value in (('rent' if tenure == housing_chain.TENURE_RENTER else 'mortgage',
+                                   'Rent' if tenure == housing_chain.TENURE_RENTER else 'Mortgage', housing_monthly),
+                                  ('gas', 'Gas', energy and energy['gas'] / 12),
+                                  ('electricity', 'Electricity', energy and max(energy['electricity'], 0) / 12),
+                                  ('water', 'Water', water_cost and water_cost / 12)):
             if value:
-                bars.append({'key': key, 'label': label, 'eur': round(value), 'pct': round(100.0 * value / total, 1)})
+                bars.append({'key': key, 'label': label, 'eur': round(value),
+                             'pct': round(100.0 * value / monthly_total, 1)})
+    all_costs_year = monthly_total * 12 if monthly_total is not None else None
 
-    energy_quote = energy_chain.expense_quote_pct(energy_total, household_income)
+    energy_quote = energy_chain.expense_quote_pct(energy_total, tenure_income if housing_monthly else household_income)
     return {
         'year': year,
         'population': data.get('population'),
@@ -169,13 +244,32 @@ def _build_indicators(data, year, energy_price_pct=0.0):
         'water_tariff': data.get('water_tariff'),
         'consumption_L_d': data.get('consumption_L_d'),
         'consumption_year': data.get('consumption_year'),
+        'consumption_whatif': data.get('consumption_whatif', False),
         'expenses_total': round(total) if total is not None else None,
+        'monthly_total': round(monthly_total) if monthly_total is not None else None,
+        'housing_monthly': round(housing_monthly) if housing_monthly is not None else None,
+        'tenure': tenure,
+        'tenure_options': [
+            {'key': key, 'label': label, 'selected': key == tenure,
+             'available': bool(housing.get(field) and housing[field] > 0)}
+            for key, label, field in ((housing_chain.TENURE_RENTER, 'Renter', 'rent'),
+                                      (housing_chain.TENURE_OWNER, 'Owner', 'mortgage'))],
+        'tenure_income': round(tenure_income) if tenure_income and housing_monthly is not None else None,
+        'tenure_income_known': bool(household_income and factors and tenure),
+        'rent_monthly': round(housing['rent']) if housing.get('rent') is not None else None,
+        'mortgage_rate_pct': round(housing['rate_pct'], 2) if housing.get('rate_pct') is not None else None,
+        'mortgage_rate_whatif': housing.get('rate_whatif', False),
+        'mortgage_monthly': round(housing['mortgage']) if housing.get('mortgage') is not None else None,
+        'rental_share_pct': round(housing['rental_share']) if housing.get('rental_share') is not None else None,
+        'housing_year': housing.get('year'),
+        'housing_quote_pct': (round(energy_chain.expense_quote_pct(housing_monthly * 12, tenure_income), 1)
+                              if housing_monthly is not None and tenure_income else None),
         'expense_bars': bars,
         'energy_quote_pct': round(energy_quote, 1) if energy_quote is not None else None,
-        'water_quote_pct': (round(energy_chain.expense_quote_pct(water_cost, household_income), 1)
+        'water_quote_pct': (round(energy_chain.expense_quote_pct(water_cost, tenure_income if housing_monthly else household_income), 1)
                             if water_cost is not None and household_income else None),
-        'expense_quote_pct': (round(energy_chain.expense_quote_pct(total, household_income), 1)
-                              if total is not None and household_income else None),
+        'expense_quote_pct': (round(energy_chain.expense_quote_pct(all_costs_year, tenure_income), 1)
+                              if all_costs_year is not None and tenure_income else None),
         'energy_poverty_pct': energy_chain.ENERGY_POVERTY_QUOTE_PCT,
         'energy_poor': energy_quote is not None and energy_quote >= energy_chain.ENERGY_POVERTY_QUOTE_PCT,
     }
@@ -190,17 +284,34 @@ def _parse_energy_price(params):
 
 
 def compute_indicators(level, location, year, params):
-    """(data, indicators) of one unit and year for the query `params`; (None, None) for an unknown unit. Writes nothing."""
+    """(data, indicators) of one unit and year for the query `params` (population what-if, `energy_price_pct`,
+    `consumption` L/person/day of the water what-if); (None, None) for an unknown unit. Writes nothing."""
     pop_scenario, pop_growth = population_params(params)
-    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth)
+    try:
+        consumption = float(params.get('consumption')) or None
+    except (TypeError, ValueError):
+        consumption = None
+    from housing.calculations import chain as housing_chain
+
+    try:
+        rate = float(params.get('mortgage_rate'))
+        mortgage_rate = min(max(rate, housing_chain.MORTGAGE_RATE_MIN), housing_chain.MORTGAGE_RATE_MAX)
+    except (TypeError, ValueError):
+        mortgage_rate = None
+    tenure = params.get('tenure')
+    data = _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consumption, mortgage_rate,
+                               tenure if tenure in housing_chain.TENURES else None)
     if data is None:
         return None, None
     return data, _build_indicators(data, year, _parse_energy_price(params))
 
 
 def population_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
-    data, indicators = compute_indicators(level, location, year, request.GET)
+    from core import whatif_state
+
+    params = whatif_state.params(request)   # the water panel's consumption slider, the energy price
+    pop_scenario, pop_growth = population_params(params)
+    data, indicators = compute_indicators(level, location, year, params)
     context = {
         'level': level, 'location': location, 'year': year, 'indicators': indicators,
         'pop_scenario': pop_scenario, 'pop_growth': pop_growth,
@@ -212,8 +323,11 @@ def population_indicators(request, level, location, year):
 
 
 def recalculate_indicators(request, level, location, year):
-    _, indicators = compute_indicators(level, location, year, request.GET)
-    return render(request, 'mainMap/population/indicators_grid.html', {'indicators': indicators, 'year': year})
+    from core import whatif_state
+
+    _, indicators = compute_indicators(level, location, year, whatif_state.params(request))
+    return render(request, 'mainMap/population/indicators_grid.html',
+                  {'indicators': indicators, 'year': year, 'level': level, 'location': location})
 
 
 def population_indicators_json(request, level, location, year):

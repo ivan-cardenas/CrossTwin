@@ -85,6 +85,56 @@ def monthly_housing_cost(rent, mortgage, rental_share_pct=None):
     return share * rent + (1.0 - share) * mortgage
 
 
+TENURE_RENTER, TENURE_OWNER = 'renter', 'owner'
+TENURES = (TENURE_RENTER, TENURE_OWNER)
+
+
+def choose_tenure(requested, rent, mortgage, rental_share_pct=None):
+    """
+    The tenure whose housing cost a household card shows: `requested` when it is a tenure with a cost
+    (renter: rent, owner: mortgage payment), else the majority tenure of the area (rented when the share of
+    rental dwellings is 50 % or more), else the one that has a cost. None without any cost.
+    A household pays rent or a mortgage, never a blend of the two.
+    """
+    available = {TENURE_RENTER: bool(rent and rent > 0), TENURE_OWNER: bool(mortgage and mortgage > 0)}
+    if requested in TENURES and available[requested]:
+        return requested
+    if rental_share_pct is not None:
+        majority = TENURE_RENTER if rental_share_pct >= 50 else TENURE_OWNER
+        if available[majority]:
+            return majority
+    return next((t for t in TENURES if available[t]), None)
+
+
+def unit_housing_cost(rows, weights):
+    """
+    Monthly housing cost of a mean household in an area, from its neighborhoods' derived rent, mortgage
+    payment and share of rental dwellings: {neighborhood: (rent, mortgage, rental_share_pct)} and
+    {neighborhood: households} (the weight; 1 where missing). Each neighborhood's cost is
+    monthly_housing_cost (tenure-weighted rent and mortgage); the area's is their household-weighted mean.
+    Returns {'monthly', 'rent', 'mortgage', 'rental_share'} (EUR per month, %; each None where no neighborhood
+    has it), or None without any housing cost. 'monthly' is an area average over tenures; a household card
+    shows the rent (renter) or the mortgage payment (owner), see choose_tenure.
+
+    DAG edges: Rent -> Income_Expenses, Mortgage -> Income_Expenses (dashboard)
+    """
+    def mean(values):
+        values = [(v, w) for v, w in values if v is not None]
+        total = sum(w for _, w in values)
+        return sum(v * w for v, w in values) / total if total else None
+
+    monthly, rent, mortgage, share = [], [], [], []
+    for pk, (r, m, s) in rows.items():
+        weight = weights.get(pk) or 1
+        cost = monthly_housing_cost(r, m, s)
+        monthly.append((cost, weight))
+        rent.append((r if r and r > 0 else None, weight))
+        mortgage.append((m if m and m > 0 else None, weight))
+        share.append((s, weight))
+    result = {'monthly': mean(monthly), 'rent': mean(rent), 'mortgage': mean(mortgage), 'rental_share': mean(share)}
+    return result if result['monthly'] is not None else None
+
+
 # A neighborhood's median rent is taken from its stored rentals only from this many: a median of a handful of
 # generated rents says little about the neighborhood. An assumption (no published value): below it the stored
 # input is used. A calibration parameter to test in a sensitivity run, not a measured value.

@@ -556,6 +556,10 @@ class ExtractionWater(models.Model):
         null=True, blank=True,
         help_text="Total OPEX in EUR per m³ (labor+energy+chemicals+tax)"
     )
+    capex_EUR_m3 = models.FloatField(
+        null=True, blank=True,
+        help_text="Capital cost (CAPEX) of the well in EUR per m³ (annualised investment / yearly volume). Empty = the default of the year (chain.DEFAULT_CAPEX_EUR_M3: 0.140 from 2025)"
+    )
     labor_EUR_m3 = models.FloatField(null=True, blank=True)
     energy_EUR_m3 = models.FloatField(null=True, blank=True)
     chemicals_EUR_m3 = models.FloatField(null=True, blank=True)
@@ -1136,57 +1140,10 @@ class OPEX(models.Model):
         electricity price are filtered by this record's year. If no cost data
         exists at all the supplied totalOPEX_EUR / UnitaryOPEX_EUR_m3 are kept.
         """
-        from Energy.models import ElectricityCost
-        from watersupply.calculations.chain import energy_cost_EUR_yr
+        from watersupply.calculations.opex import opex_total_EUR
 
-        wells = ExtractionWater.objects.filter(is_active=True)
-        pumped = Q(pumpEnergyRate_kWh_h__isnull=False) & (
-            Q(OperationTime_h_day__isnull=False) | Q(demand_extraction_Mm3_yr__isnull=False, pumpflow_m3_s__gt=0))  # energy = rate x operation_hours()
-        volume_m3_yr_expr = Coalesce(
-            F('demand_extraction_Mm3_yr'), F('current_extraction_Mm3_yr')) * 1e6
-        extraction = wells.aggregate(
-            cost=Sum(Case(
-                When(pumped, then=ExpressionWrapper(
-                    (Coalesce(F('opex_EUR_m3'), Value(0.0)) - Coalesce(F('energy_EUR_m3'), Value(0.0)))
-                    * volume_m3_yr_expr, output_field=FloatField())),
-                default=ExpressionWrapper(F('opex_EUR_m3') * volume_m3_yr_expr, output_field=FloatField()),
-                output_field=FloatField(),
-            )),
-            volume=Sum(ExpressionWrapper(volume_m3_yr_expr, output_field=FloatField())),
-        )
-        # Pump energy per province (the electricity price is set per province)
-        energy_by_province = (
-            wells.filter(pumped)
-            .annotate(province_id=Subquery(
-                Province.objects.filter(geom__contains=OuterRef('geom')).values('pk')[:1]))
-            .values('province_id')
-            .annotate(kwh_day=Sum(ExpressionWrapper(
-                F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(), output_field=FloatField())))
-        )
-        energy_cost = sum(
-            energy_cost_EUR_yr(row['kwh_day'] or 0, ElectricityCost.price(
-                row['province_id'], self.year, DEFAULT_ELECTRICITY_EUR_KWH))
-            for row in energy_by_province
-        )
-        imported = ImportedWater.objects.filter(is_active=True).aggregate(
-            cost=Sum(ExpressionWrapper(
-                F('quantity_m3_d') * 365.0 * F('price_EUR_m3'), output_field=FloatField())),
-            volume=Sum(ExpressionWrapper(
-                F('quantity_m3_d') * 365.0, output_field=FloatField())),
-        )
-        volume_m3_yr = (extraction['volume'] or 0) + (imported['volume'] or 0)
-
-        treatment_unit = WaterTreatment.objects.filter(year=self.year).aggregate(
-            avg=models.Avg('UnitaryOPEX_EUR_m3'))['avg'] or 0
-        network_maintenance = PipeNetwork.objects.aggregate(
-            cost=Sum(ExpressionWrapper(
-                F('maitenanceCost_EUR_km') * F('length_km'), output_field=FloatField())),
-        )['cost'] or 0
-
-        total = (
-            (extraction['cost'] or 0) + energy_cost + (imported['cost'] or 0)
-            + treatment_unit * volume_m3_yr + network_maintenance
-        )
+        # one implementation for this record and the dashboard what-if (calculations/opex.py)
+        total, volume_m3_yr = opex_total_EUR(self.year)
         if total > 0:
             self.totalOPEX_EUR = total
             self.UnitaryOPEX_EUR_m3 = total / volume_m3_yr if volume_m3_yr else 0

@@ -55,11 +55,71 @@ def well_limit(well):
         well.permit_Mm3_yr, chain.well_capacity_Mm3_yr(well.pumpMaxFlow_m3_s))
 
 
-def plan_allocation():
+def well_volume_m3_d(well):
+    """A well's volume in m3/day: the same priority as ExtractionWater.volume_m3_d() (estimated, actual, pump)."""
+    if well.demand_extraction_Mm3_yr is not None:
+        return well.demand_extraction_Mm3_yr * 1e6 / chain.DAYS_PER_YEAR
+    if well.current_extraction_Mm3_yr is not None:
+        return well.current_extraction_Mm3_yr * 1e6 / chain.DAYS_PER_YEAR
+    if well.pumpflow_m3_s is not None:
+        hours = well.OperationTime_h_day if well.OperationTime_h_day is not None else chain.HOURS_PER_DAY
+        return well.pumpflow_m3_s * hours * chain.SECONDS_PER_HOUR
+    return None
+
+
+def well_cost_EUR_m3(well, year):
+    """
+    Full cost of a m3 of one well in `year`: labor, energy, chemicals, tax, CO2, drought damage and CAPEX
+    (chain.well_cost_EUR_m3). The energy share is derived from the pump (rate x hours x the electricity price
+    of the well's province and year / volume) when the pump data exist, else the stored energy_EUR_m3.
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    from Energy.models import ElectricityCost
+    from administrative.models import Province
+    from watersupply.models import DEFAULT_ELECTRICITY_EUR_KWH
+
+    volume = well_volume_m3_d(well)
+    energy = None
+    if well.pumpEnergyRate_kWh_h is not None:
+        province_id = Province.objects.filter(geom__contains=well.geom).values_list('pk', flat=True).first()
+        energy = chain.pump_energy_EUR_m3(
+            well.pumpEnergyRate_kWh_h, well.effective_hours(), volume,
+            ElectricityCost.price(province_id, year, DEFAULT_ELECTRICITY_EUR_KWH))
+    if energy is None:
+        energy = well.energy_EUR_m3
+    capex = well.capex_EUR_m3 if well.capex_EUR_m3 is not None else chain.default_capex_EUR_m3(year)
+    return chain.well_cost_EUR_m3(well.labor_EUR_m3, energy, well.chemicals_EUR_m3, well.tax_EUR_m3,
+                                  well.co2_cost_EUR_m3, well.drought_damage_EUR_m3, capex)
+
+
+def tariff_EUR_m3(year):
+    """
+    Cost-reflective water tariff of the supply system, EUR/m3: the cost per m3 of each active well
+    (well_cost_EUR_m3) averaged with the wells' volumes as weights. None until every active well with a volume
+    has its labor, energy, chemicals and tax known (a partial tariff would mislead), and without wells.
+    One supply system, as in plan_allocation; imported water and treatment are not included.
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    from watersupply.models import ExtractionWater
+
+    rows = [(well_cost_EUR_m3(w, year), well_volume_m3_d(w))
+            for w in ExtractionWater.objects.filter(is_active=True)]
+    rows = [(cost, volume) for cost, volume in rows if volume]
+    if any(cost is None for cost, _ in rows):
+        return None
+    return chain.volume_weighted_mean(rows)
+
+
+def plan_allocation(extra_demand_Mm3_yr=0.0):
     """
     {well pk: Mm3/year} for the active wells with a limit, from the demand
     (see the module docstring). None when no demand is stored: then nothing is
     allocated and the wells keep their measured or pump volume.
+
+    `extra_demand_Mm3_yr` is a what-if: demand added to (or, negative, taken from)
+    the stored demand, e.g. a consumption slider; nothing is written.
     """
     from watersupply.models import ExtractionWater
 
@@ -74,5 +134,5 @@ def plan_allocation():
                   .exclude(pk__in=limits)
                   .aggregate(t=Sum(ExtractionWater.volume_m3_d(allocated=False)))['t'] or 0)
     fixed = fixed_m3_d * chain.DAYS_PER_YEAR / 1e6
-    required = demand - imported_Mm3_yr() - fixed
+    required = demand + extra_demand_Mm3_yr - imported_Mm3_yr() - fixed
     return chain.allocate_extraction_Mm3_yr(required, limits)

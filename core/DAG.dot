@@ -318,6 +318,7 @@ digraph CrossTwin {
     Total_Water_Prod    -> OPEX;
 
     OPEX                -> OPEX_Recovery;
+    OPEX                -> Water_Tariff_Afford;
     Water_Tariff_Afford -> CollectionRatio;
 
     CollectionRatio     -> OPEX_Recovery;

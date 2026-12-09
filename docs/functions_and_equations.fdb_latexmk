@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1796732340.95777 "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" "functions_and_equations.pdf" "functions_and_equations" 1796732348.08847 2
+["pdflatex"] 1796814377.45462 "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" "functions_and_equations.pdf" "functions_and_equations" 1796814394.07949 2
   "C:/Program Files/MiKTeX/fonts/enc/dvips/cm-super/cm-super-ts1.enc" 1001775420 2900 1537cc8184ad1792082cd229ecc269f4 ""
   "C:/Program Files/MiKTeX/fonts/tfm/jknappen/ec/tcrm1095.tfm" 993062508 1460 8005ce585ff351dff78998923504da5e ""
   "C:/Program Files/MiKTeX/fonts/tfm/public/amsfonts/cmextra/cmex7.tfm" 1233951848 1004 54797486969f23fa377b128694d548df ""
@@ -88,7 +88,7 @@
   "C:/Program Files/MiKTeX/tex/latex/tools/tabularx.sty" 1761901070 7243 a2c17f18e2c9b702b84fad03d5f9c78b ""
   "C:/Program Files/MiKTeX/tex/latex/url/url.sty" 1388490452 12796 8edb7d69a20b857904dd0ea757c14ec9 ""
   "C:/Program Files/MiKTeX/tex/latex/xcolor/xcolor.sty" 1729265222 55384 b454dec21c2d9f45ec0b793f0995b992 ""
-  "C:/Users/icard/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map" 1793717817 876211 e4bb180e9773205da5c6e042a5b8100b ""
+  "C:/Users/icard/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map" 1796736246 876211 e4bb180e9773205da5c6e042a5b8100b ""
   "C:/Users/icard/AppData/Local/MiKTeX/miktex/data/le/pdftex/pdflatex.fmt" 1776934642 13340205 0945f87cfab5c18af854d1e7303a84a8 ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/generic/bigintcalc/bigintcalc.sty" 1576433602 40635 c40361e206be584d448876bba8a64a3b ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/generic/bitset/bitset.sty" 1575926576 33961 6b5c75130e435b2bfdb9f480a09a39f9 ""
@@ -114,11 +114,11 @@
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/translations/dicts/translations-basic-dictionary-english.trsl" 1644048522 5588 0c1628daf15f4411ff1f463114c634a3 ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/translations/translations.sty" 1644048522 44247 2188b95d0ee74e31eca4d316263c58a7 ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/xltabular/xltabular.sty" 1604485412 3623 13474540f7d9568bf6269d154cad18d4 ""
-  "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" 1796732326 170670 91be3aeafc33fe87ea60398971e38d87 ""
-  "functions_and_equations.aux" 1796732347 23790 39c041b4390304a65b5b28729fa5c9f1 "pdflatex"
-  "functions_and_equations.out" 1796732347 33551 039c55001de6536787c2b4871821e55b "pdflatex"
-  "functions_and_equations.tex" 1796732326 170670 91be3aeafc33fe87ea60398971e38d87 ""
-  "functions_and_equations.toc" 1796732347 13853 facc0759cce2fb1f8eef03052c85b17b "pdflatex"
+  "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" 1796814359 178784 9d53c8e01fd5240d14ab9a625baee0f8 ""
+  "functions_and_equations.aux" 1796814391 24452 4890a0b8df9b51c21e41a59224f60e5d "pdflatex"
+  "functions_and_equations.out" 1796814391 34024 3dde68bdfc9c5cc6405e25ad39ef9e27 "pdflatex"
+  "functions_and_equations.tex" 1796814359 178784 9d53c8e01fd5240d14ab9a625baee0f8 ""
+  "functions_and_equations.toc" 1796814391 14309 12a904125bb40f41fdeaddb5c4344732 "pdflatex"
   (generated)
   "functions_and_equations.aux"
   "functions_and_equations.log"

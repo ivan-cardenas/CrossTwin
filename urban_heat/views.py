@@ -410,9 +410,12 @@ def heat_indicators(request, level, location):
     Serves the full page on normal requests, or just the panel
     partial on HTMX requests (for embedding in the main map sidebar).
     """
-    climate_key = climate_param(request.GET)
-    climate_heat = climate_heat_param(request.GET)
-    data, indicators = compute_indicators(level, location, request.GET)
+    from core import whatif_state
+
+    params = whatif_state.params(request)
+    climate_key = climate_param(params)
+    climate_heat = climate_heat_param(params)
+    data, indicators = compute_indicators(level, location, params)
     context = {
         'adminUnit': data['adminUnit'],
         'level': level,
@@ -434,5 +437,7 @@ def recalculate_indicators(request, level, location):
     temperature / humidity / wind / radiation were ...?" (ta_c, rh_pct,
     wind_ms, kdown_wm2). Nothing is written.
     """
-    _, indicators = compute_indicators(level, location, request.GET)
+    from core import whatif_state
+
+    _, indicators = compute_indicators(level, location, whatif_state.params(request))
     return render(request, 'urban_heat/partials/indicators_grid.html', {'indicators': indicators})

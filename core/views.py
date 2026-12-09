@@ -247,3 +247,15 @@ def console_feed(request):
         return problem(400, "after must be an integer")
     lines, last = console.since(after)
     return JsonResponse({"lines": lines, "last": last})
+
+
+def whatif_reset(request):
+    """POST: forget the visitor's remembered what-if slider positions (core/whatif_state.py)."""
+    from django.http import HttpResponse, HttpResponseNotAllowed
+
+    from . import whatif_state
+
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    whatif_state.reset(request)
+    return HttpResponse(status=204)

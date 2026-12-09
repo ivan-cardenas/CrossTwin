@@ -190,6 +190,58 @@ def allocate_extraction_Mm3_yr(required_Mm3_yr, limits_Mm3_yr):
     return {k: limit * fraction for k, limit in limits_Mm3_yr.items()}
 
 
+# CAPEX of a m3 from a well (annualised investment / yearly volume), EUR/m3, by year; used for a well
+# without its own capex_EUR_m3. The value of a year holds for the later years until a newer one is given.
+# Source: supplied by the project owner for 2025 (no published reference yet: cite it in core/data_sources.py).
+DEFAULT_CAPEX_EUR_M3 = {2025: 0.140}
+
+
+def default_capex_EUR_m3(year):
+    """Default CAPEX in EUR/m3 for `year`: the latest listed year not after it; None before the first."""
+    years = [y for y in DEFAULT_CAPEX_EUR_M3 if year is not None and y <= year]
+    return DEFAULT_CAPEX_EUR_M3[max(years)] if years else None
+
+
+def well_cost_EUR_m3(labor, energy, chemicals, tax, co2, drought_damage, capex):
+    """
+    Full cost of a m3 from a well, EUR/m3: labor + energy + chemicals + tax
+    (the OPEX parts) + CO2 + drought damage (environmental) + CAPEX. The four
+    OPEX parts must all be known, else None: a tariff without them would be
+    only the optional parts. CO2, drought damage and CAPEX count as 0 when missing.
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    if any(p is None for p in (labor, energy, chemicals, tax)):
+        return None
+    return sum(p or 0.0 for p in (labor, energy, chemicals, tax, co2, drought_damage, capex))
+
+
+def pump_energy_EUR_m3(rate_kWh_h, hours_per_day, volume_m3_d, price_EUR_kWh):
+    """
+    Energy cost of a m3 pumped: rate [kWh/h] x hours/day x price [EUR/kWh] /
+    volume [m3/day]. None without the rate, the hours, a positive volume or the
+    price (the caller then uses the stored energy share).
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    if rate_kWh_h is None or hours_per_day is None or not volume_m3_d or volume_m3_d <= 0 or price_EUR_kWh is None:
+        return None
+    return rate_kWh_h * hours_per_day * price_EUR_kWh / volume_m3_d
+
+
+def volume_weighted_mean(rows):
+    """
+    Mean of value over (value, weight) rows weighted by the weights: the tariff
+    that recovers the cost of all the wells' water. None without a positive
+    total weight.
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    rows = [(v, w) for v, w in rows if v is not None and w and w > 0]
+    total = sum(w for _, w in rows)
+    return sum(v * w for v, w in rows) / total if total else None
+
+
 def cost_per_user_EUR_yr(total_cost_EUR, users):
     """
     Yearly water supply cost carried by each user: the overall cost divided

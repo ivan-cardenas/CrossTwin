@@ -49,11 +49,21 @@
   <div class="card is-headline wide" id="pop-expenses-card">
     <div class="gauge-header">
       <div class="card-icon">⚡</div>
-      <div class="card-label">Energy and Water Costs</div>
+      <div class="card-label">Housing, Energy and Water Costs</div>
       {% info_help "population.expenses" %}
     </div>
-    {% if indicators.expenses_total is not None %}
-    <div class="card-value">€ {{ indicators.expenses_total|intcomma }}<span class="card-unit"> / household / yr</span></div>
+    {% if indicators.monthly_total is not None %}
+    <div class="card-value">€ {{ indicators.monthly_total|intcomma }}<span class="card-unit"> / household / month</span></div>
+    {% if indicators.tenure %}
+    <div class="pe-tenure" role="group" aria-label="Household type">
+      {% for t in indicators.tenure_options %}
+      <button type="button" class="pe-tenure-btn{% if t.selected %} is-selected{% endif %}" aria-pressed="{% if t.selected %}true{% else %}false{% endif %}"
+              {% if not t.available %}disabled title="No {{ t.label|lower }} cost in this area"{% endif %}
+              hx-get="{% url 'map:population_recalculate' level location year %}" hx-vals='{"tenure": "{{ t.key }}"}'
+              hx-target="#indicators-grid">{{ t.label }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% if indicators.expense_bars %}
     <div class="pe-bar" role="img" aria-label="{% for b in indicators.expense_bars %}{{ b.label }} € {{ b.eur }}{% if not forloop.last %}, {% endif %}{% endfor %}">
       {% for b in indicators.expense_bars %}<span class="is-{{ b.key }}" style="flex-grow:{{ b.pct|unlocalize }}"></span>{% endfor %}
@@ -69,9 +79,10 @@
     {% endif %}
     {% if indicators.expense_quote_pct is not None %}
     <dl class="pe-quotes">
-      <div><dt>Energy quote</dt><dd class="{% if indicators.energy_poor %}is-bad{% endif %}">{{ indicators.energy_quote_pct|unlocalize }}%</dd></div>
+      {% if indicators.energy_quote_pct is not None %}<div><dt>Energy quote</dt><dd class="{% if indicators.energy_poor %}is-bad{% endif %}">{{ indicators.energy_quote_pct|unlocalize }}%</dd></div>{% endif %}
       {% if indicators.water_quote_pct is not None %}<div><dt>Water quote</dt><dd>{{ indicators.water_quote_pct|unlocalize }}%</dd></div>{% endif %}
-      <div><dt>Together</dt><dd>{{ indicators.expense_quote_pct|unlocalize }}%</dd></div>
+      {% if indicators.housing_quote_pct is not None %}<div><dt>Housing quote</dt><dd>{{ indicators.housing_quote_pct|unlocalize }}%</dd></div>{% endif %}
+      <div><dt>All costs</dt><dd>{{ indicators.expense_quote_pct|unlocalize }}%</dd></div>
     </dl>
     {% if indicators.energy_poor %}<span class="threshold-tag bad">Above the {{ indicators.energy_poverty_pct|floatformat:0 }}% energy-poverty line</span>{% endif %}
     {% endif %}
@@ -91,10 +102,11 @@
     {% endif %}
     <div class="card-unit">
       {% if indicators.energy %}{{ p.gasUse_m3|floatformat:0 }} m³ gas, {{ p.electricityUse_kWh|floatformat:0|intcomma }} kWh per dwelling · {{ indicators.tariff_year|unlocalize }} tariffs{% if indicators.energy_price_pct %} {% if indicators.energy_price_pct > 0 %}+{% endif %}{{ indicators.energy_price_pct|floatformat:0 }}%{% endif %}{% else %}No energy cost: import Neighborhood energy use (Wijken en Buurten 2024) and CBS_Energy_Tariffs{% endif %}
-      <br>{% if indicators.water_cost is not None %}{{ indicators.water_m3|unlocalize }} m³ water ({{ indicators.consumption_L_d|floatformat:0 }} L/person/day, {{ indicators.consumption_year|unlocalize }}) × € {{ indicators.water_tariff|floatformat:2 }}/m³{% else %}No water cost: needs Consumption Capita for the city and Metered Residential tariffs in the area{% endif %}
+      {% if indicators.housing_monthly is not None %}<br>{% if indicators.tenure == 'renter' %}Renter household: rent € {{ indicators.housing_monthly|intcomma }} a month{% if indicators.rental_share_pct is not None %} · {{ indicators.rental_share_pct|unlocalize }}% of the households rent{% endif %}{% else %}Owner household: mortgage payment € {{ indicators.housing_monthly|intcomma }} a month{% if indicators.mortgage_rate_pct is not None %} at {{ indicators.mortgage_rate_pct|floatformat:2|unlocalize }}%{% if indicators.mortgage_rate_whatif %} set in the housing panel{% endif %}{% endif %}{% if indicators.rental_share_pct is not None %} · {{ indicators.rental_share_pct|unlocalize }}% of the households rent{% endif %}{% endif %}, {{ indicators.housing_year|unlocalize }} Housing Affordability{% if indicators.tenure_income_known %} · quotes on the {{ indicators.tenure }}s' income € {{ indicators.tenure_income|intcomma }}{% endif %}{% else %}<br>No housing cost: needs Housing Affordability rent or mortgage for the area{% endif %}
+      <br>{% if indicators.water_cost is not None %}{{ indicators.water_m3|unlocalize }} m³ water ({{ indicators.consumption_L_d|floatformat:0 }} L/person/day{% if indicators.consumption_whatif %} set in the water panel{% else %}, {{ indicators.consumption_year|unlocalize }}{% endif %}) × € {{ indicators.water_tariff|floatformat:2 }}/m³{% else %}No water cost: needs Consumption Capita for the city and either Metered Residential tariffs in the area or extraction wells with their labor, energy, chemicals and tax costs{% endif %}
     </div>
     {% else %}
-    <div class="pop-note">No costs yet: import Neighborhood energy use (Wijken en Buurten 2024) and CBS consumer energy tariffs (CBS_Energy_Tariffs); water needs Consumption Capita and Metered Residential tariffs.</div>
+    <div class="pop-note">No costs yet: import Neighborhood energy use (Wijken en Buurten 2024) and CBS consumer energy tariffs (CBS_Energy_Tariffs); water needs Consumption Capita and Metered Residential tariffs or extraction wells with their labor, energy, chemicals and tax costs.</div>
     {% endif %}
   </div>
 

@@ -173,6 +173,12 @@ The modelled price per m² of a dwelling is a price level at the WOZ year of the
 
 - Before: 106 distinct edges. After: 107 distinct edges (69 implemented, 8 partial, 28 gaps, 2 lagged).
 
+## 2026-12-09: `OPEX -> Water_Tariff_Afford` added
+
+A water tariff that recovers the utility's cost is the cost of a m3: the wells' labor, energy, chemicals, tax, CO2 cost, drought damage and CAPEX. `NumberUsers -> Water_Tariff_Afford` divides the total cost over the users; the per-m3 tariff is the other face of it, the one a household's consumption is priced with (`Water_Tariff_Afford -> Income_Expenses`). The edge is partial: computed per request for the Population panel, used when no metered tariff exists; imports and treatment are not in it.
+
+- Before: 109 distinct edges. After: 110 distinct edges (70 implemented, 17 partial, 21 gaps, 2 lagged).
+
 ## 2026-12-09: `Total_Water_Demand -> Total_Extraction` added
 
 Extraction was a typed input, so the demand side (population, consumption per capita) never reached the extraction, the production cost (OPEX) or the cost per user (`NumberUsers -> Water_Tariff_Afford`). A utility extracts what its customers use, within each well's legal permit and pump capacity: the edge closes that chain (`Total_Population`, `ConsumptionCapita -> Total_Water_Demand -> Total_Extraction -> Total_Water_Prod -> OPEX`). Because utilities know their actual extraction, each well carries a basis switch: *actual* (default, the utility's figure) or *estimated* (this edge). No cycle: demand does not read extraction; `Supply_Security` compares the two.

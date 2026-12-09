@@ -213,3 +213,73 @@ class EnergyCostMovesWithDemandTests(TestCase):
         self._demand(0.004)
         prod.refresh_from_db()
         self.assertAlmostEqual(prod.costDay, first * 2)
+
+
+class DashboardOpexFollowsConsumptionTests(TestCase):
+    """The water panel's OPEX card moves with the consumption slider (DAG: Total_Water_Demand -> OPEX)."""
+
+    def setUp(self):
+        from watersupply.views import _build_indicators, _with_opex_whatif
+        self.build, self.whatif = _build_indicators, _with_opex_whatif
+        self.source = make_source()
+        self.city = make_city()
+        make_neighborhood(city=self.city)
+        make_consumption_capita(city=self.city, year=2025, consumption_capita_L_d=100.0)
+        # 20 000 people x 100 L x 1.2 (small business) = 2400 m3/d of stored demand, met by one estimated well
+        TotalWaterDemand.objects.bulk_create([TotalWaterDemand(city=self.city, year=2025, demandDay=0.0024)])
+        self.well = make_well(source=self.source, pumpMaxFlow_m3_s=10.0, permit_Mm3_yr=5.0,
+                              extraction_basis="estimated", opex_EUR_m3=0.5, energy_EUR_m3=None,
+                              pumpEnergyRate_kWh_h=None, labor_EUR_m3=None, chemicals_EUR_m3=None,
+                              tax_EUR_m3=None)
+        from watersupply import signals
+        signals._refresh_extraction_allocation()
+        self.data = {'population': 20_000, 'consumption_capita': 100, 'supply_m3_d': 2400, 'demand_m3_d': 2400,
+                     'opex_total': 0, 'opex_unitary': 0.5, 'year': 2025, 'network_length': 0}
+
+    def _opex(self, consumption):
+        data = self.whatif(self.data, consumption)
+        return self.build(data, consumption_override=consumption)['opex']
+
+    def test_opex_moves_with_consumption(self):
+        base = float(self._opex(100).replace(',', ''))
+        more = float(self._opex(150).replace(',', ''))
+        self.assertAlmostEqual(base, 2400 * 365 * 0.5)
+        self.assertAlmostEqual(more, 3600 * 365 * 0.5)      # 150 L: the unit price of a single-cost well is unchanged
+
+    def test_default_controls_leave_the_stored_unit_price(self):
+        self.assertIs(self.whatif(self.data, None), self.data)
+
+    def test_unit_price_matches_the_stored_opex_record(self):
+        from watersupply.calculations.opex import opex_total_EUR
+        record = OPEX.objects.create(year=2025, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
+        total, volume = opex_total_EUR(2025)
+        self.assertAlmostEqual(record.totalOPEX_EUR, total)
+        self.assertAlmostEqual(record.UnitaryOPEX_EUR_m3, total / volume)
+
+    def _unit_data(self):
+        well = ExtractionWater.objects.get(pk=self.well.pk)
+        ExtractionWater.objects.filter(pk=well.pk).update(pumpEnergyRate_kWh_h=50.0, pumpflow_m3_s=0.1,
+                                                          OperationTime_h_day=10.0)
+        ExtractionWater.objects.get(pk=well.pk).save()   # emissions from the rate
+        return {**self.data, 'province': self.city}
+
+    def test_supply_energy_and_co2_follow_the_volume(self):
+        data = self._unit_data()
+        base = self.whatif(data, None)
+        more = self.whatif(data, 150)                     # 3600 m3/d asked instead of 2400
+        self.assertAlmostEqual(more['supply_m3_d'], 3600)
+        self.assertAlmostEqual(more['extraction_m3_d'], 3600)
+        # 0.1 m3/s = 360 m3/h: 3600 m3/d -> 10 h of 50 kWh/h
+        self.assertAlmostEqual(more['energy_kwh_day'], 50.0 * 10.0)
+        self.assertAlmostEqual(more['co2_kg_day'], 50.0 * 0.4 * 10.0)
+        less = self.whatif(data, 50)                      # 1200 m3/d -> 3.33 h
+        self.assertAlmostEqual(less['energy_kwh_day'], 50.0 * 1200 / 360)
+        self.assertAlmostEqual(less['co2_kg_day'], 50.0 * 0.4 * 1200 / 360)
+        self.assertIs(base, data)                         # default controls: stored values
+
+    def test_dashboard_cards_move_with_the_slider(self):
+        data = self.whatif(self._unit_data(), 150)
+        ind = self.build(data, consumption_override=150)
+        self.assertEqual(ind['energy_kwh_day'], 500.0)
+        self.assertEqual(ind['co2_kg_day'], 200.0)
+        self.assertAlmostEqual(ind['supply_security'], 100.0)

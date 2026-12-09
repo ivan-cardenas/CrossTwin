@@ -471,7 +471,9 @@ function syncPanelTabs() {
   if (tab === 'projects' && !hasProjects) tab = 'summary';
 
   tabs.hidden = !lensPanel;
-  tabs.querySelectorAll('.panel-tab').forEach(btn => {
+  const resetBtn = document.getElementById('whatif-reset');
+  if (resetBtn) resetBtn.hidden = !planning || !lensPanel;
+  tabs.querySelectorAll('.panel-tab:not(.whatif-reset)').forEach(btn => {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     if (btn.dataset.tab === 'calculate') btn.hidden = !tools.length;
     if (btn.dataset.tab === 'whatif') btn.hidden = !planning;
@@ -497,7 +499,17 @@ function syncPanelTabs() {
   });
 }
 
+// Reset sliders (Plan mode): forget the remembered what-if positions (core/whatif_state.py) and reload the panel
+document.addEventListener('click', async (evt) => {
+  if (!evt.target.closest?.('#whatif-reset')) return;
+  try {
+    await fetch('/map/whatif/reset/', { method: 'POST', headers: { 'X-CSRFToken': csrfToken() } });
+  } catch (e) { console.error('Could not reset the what-if sliders:', e); return; }
+  if (typeof refreshActivePanel === 'function') refreshActivePanel();
+});
+
 document.addEventListener('click', (evt) => {
+  if (evt.target.closest?.('#whatif-reset')) return;
   const tab = evt.target.closest?.('.panel-tab, [data-panel-tab]');
   if (tab) setPanelTab(tab.dataset.tab || tab.dataset.panelTab);
 });

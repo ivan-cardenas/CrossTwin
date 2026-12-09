@@ -8,6 +8,7 @@ from django.apps import apps
 
 from .models import *
 from .calculations import chain
+from .calculations.opex import opex_total_EUR
 from administrative.admin_units import resolve_admin_unit
 from administrative.calculations.population import DEFAULT_SCENARIO, get_population, is_extrapolated, population_params
 from .calculations.indicators import (
@@ -68,13 +69,16 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
 
     demand_m3_d, supply_m3_d, supply_security = calculate_supply_security(adminUnit, year)
 
-    # OPEX: average across active wells
+    # OPEX per m3 of the supply system (watersupply/calculations/opex.py, the same sum as the stored OPEX
+    # record): the unit's OPEX is what its demand costs at that unit price. Without cost data the mean opex
+    # of the active wells.
     avg_opex_m3 = (
         ExtractionWater.objects.filter(is_active=True, opex_EUR_m3__isnull=False)
         .aggregate(avg=Avg('opex_EUR_m3'))['avg'] or 0
     )
-    supply_m3_yr = (supply_m3_d or 0) * 365
-    opex_total = supply_m3_yr * avg_opex_m3
+    system_opex, system_volume = opex_total_EUR(year)
+    opex_unitary = system_opex / system_volume if system_opex > 0 and system_volume else avg_opex_m3
+    opex_total = (demand_m3_d or 0) * 365 * opex_unitary
 
     # NRW breakdown
     nrw = calculate_nrw(year, adminUnit)
@@ -117,6 +121,8 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
         'imported_water_m3_yr': imported_water_m3_yr,
         'available_water_Mm3':  available_water_Mm3,
         'opex_total':           opex_total,
+        'opex_unitary':         opex_unitary,
+        'year':                 year,
         'network_length':       network_length.km if network_length else 0,
         'nrw_m3_d':             nrw['total_nrw_m3_d'],
         'apparent_losses_m3_d': nrw['apparent_losses_m3_d'],
@@ -310,7 +316,10 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
     demand_m3_d  = chain.demand_m3_d(consumption, data['population'])
     residential_m3_d = chain.residential_demand_m3_d(consumption, data['population'])
     supply_m3_d  = data['supply_m3_d']
-    opex_total   = data['opex_total']
+    # OPEX = the unit's demand x the system's OPEX per m3; a consumption or population what-if moves the
+    # demand and, through the demand-driven wells, the unit price (compute_indicators).
+    opex_unitary = data.get('opex_unitary_whatif', data.get('opex_unitary'))
+    opex_total   = demand_m3_d * 365 * opex_unitary if opex_unitary is not None else data['opex_total']
 
     demand_Mm3_yr  = demand_m3_d  * 365 / 1_000_000
     supply_Mm3_yr  = supply_m3_d  * 365 / 1_000_000
@@ -429,15 +438,57 @@ def compute_indicators(level, location, year, params, default_consumption=None):
         consumption = float(params.get('consumption'))
     except (TypeError, ValueError):
         consumption = default_consumption
+    data = _with_opex_whatif(data, consumption)
     indicators = _build_indicators(
         data, consumption_override=consumption, rain_mm=_rain_param(params), climate_key=_climate_param(params))
     return data, indicators
 
 
+def _with_opex_whatif(data, consumption_override):
+    """
+    `data` with the volume-driven values of the what-if (consumption slider, population dock) in place of
+    the stored ones: the extra demand is asked of the wells on the estimated basis within their limits
+    (extraction.plan_allocation), then the unit's supply and extraction (calculate_total_production_day),
+    pump energy and CO2 (calculate_energy_consumption, calculate_co2_emission) and the system's OPEX per
+    m3 (`opex_unitary_whatif`, opex.opex_total_EUR) are redone with those volumes. Nothing is written.
+    Unchanged when the demand equals the stored one.
+
+    DAG edges: Total_Water_Demand -> Total_Extraction -> Total_Water_Prod / Energy_Consumption /
+               CO2_Emission / OPEX
+    """
+    if data.get('opex_unitary') is None or data.get('year') is None:
+        return data
+    consumption = consumption_override or data['consumption_capita']
+    delta_m3_d = chain.demand_m3_d(consumption, data['population']) - data['demand_m3_d']
+    if abs(delta_m3_d) < 1:
+        return data
+    from .calculations.extraction import plan_allocation
+
+    plan = plan_allocation(delta_m3_d * 365 / 1e6)
+    if plan is None:
+        return data
+    out = {**data}
+    total, volume = opex_total_EUR(data['year'], volumes=plan)
+    if total > 0 and volume:
+        out['opex_unitary_whatif'] = total / volume
+    unit = data.get('province')
+    if unit is not None and plan:
+        # the volumes the wells pump change the unit's supply, pump energy and emissions
+        out['supply_m3_d'] = calculate_total_production_day(unit, plan)
+        out['extraction_m3_d'] = calculate_total_extraction(unit, plan)
+        out['energy_kwh_day'] = calculate_energy_consumption(unit, plan)
+        out['co2_kg_day'] = calculate_co2_emission(unit, plan)
+    return out
+
+
 def water_indicators(request, level, location, year):
-    pop_scenario, pop_growth = population_params(request.GET)
-    climate_key = _climate_param(request.GET)
-    data, indicators = compute_indicators(level, location, year, request.GET)
+    from core import whatif_state
+
+    # the visitor's remembered slider positions apply where the request does not give them
+    params = whatif_state.params(request)
+    pop_scenario, pop_growth = population_params(params)
+    climate_key = _climate_param(params)
+    data, indicators = compute_indicators(level, location, year, params)
 
     context = {
         'Province':   data['province'],
@@ -463,7 +514,10 @@ def _rain_param(params):
 
 
 def recalculate_indicators(request, level, location, year):
-    _, indicators = compute_indicators(level, location, year, request.GET, default_consumption=120.0)
+    from core import whatif_state
+
+    params = whatif_state.params(request)   # remembers the slider: the Population panel prices water at it
+    _, indicators = compute_indicators(level, location, year, params, default_consumption=120.0)
 
     return render(request, 'watersupply/partials/indicators_grid.html', {'indicators': indicators})
 

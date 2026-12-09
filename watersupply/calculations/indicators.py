@@ -100,8 +100,27 @@ def watershed_share(adminBund, watershed):
     return adminBund.geom.intersection(watershed.geom).area / watershed.geom.area
 
 
-def calculate_total_extraction(adminBund):
+def _what_if_volume_m3_d(well, volumes):
+    """A well's m3/day with the what-if volumes ({well pk: Mm3/yr}) over its own."""
+    from .extraction import well_volume_m3_d
+
+    if well.pk in volumes:
+        return volumes[well.pk] * 1e6 / chain.DAYS_PER_YEAR
+    return well_volume_m3_d(well) or 0.0
+
+
+def _what_if_hours(well, volumes):
+    """Pumping hours/day of a well when `volumes` ask it for a volume (chain.effective_operation_hours)."""
+    if well.pk in volumes:
+        return chain.effective_operation_hours(volumes[well.pk], well.pumpflow_m3_s, well.OperationTime_h_day)
+    return well.effective_hours()
+
+
+def calculate_total_extraction(adminBund, volumes=None):
     """Active extraction in m³/day available to the population of adminBund.
+
+    `volumes` ({well pk: Mm3/yr}) is the what-if of the dashboard (demand-driven
+    extraction, extraction.plan_allocation): those wells pump that volume.
 
     Wells may lie outside the unit: the water they pump belongs to their
     watershed (the watershed of the well's AvailableFreshWater source, or the
@@ -117,12 +136,20 @@ def calculate_total_extraction(adminBund):
     """
     wells = active_wells_with_watershed()
     volume = ExtractionWater.volume_m3_d()
-    flows = wells.values('ws').annotate(m3_d=Sum(volume))
-    m3_d_by_ws = {row['ws']: row['m3_d'] or 0 for row in flows}
+    if volumes:
+        m3_d_by_ws, outside_m3_d = {}, 0.0
+        for well in wells:
+            m3_d = _what_if_volume_m3_d(well, volumes)
+            m3_d_by_ws[well.ws] = m3_d_by_ws.get(well.ws, 0.0) + m3_d
+            if well.ws is None and well.geom.intersects(adminBund.geom):
+                outside_m3_d += m3_d
+    else:
+        flows = wells.values('ws').annotate(m3_d=Sum(volume))
+        m3_d_by_ws = {row['ws']: row['m3_d'] or 0 for row in flows}
 
     total_m3_d = 0.0
     if None in m3_d_by_ws:
-        total_m3_d += (
+        total_m3_d += outside_m3_d if volumes else (
             wells.filter(ws__isnull=True, geom__intersects=adminBund.geom)
             .aggregate(total=Sum(volume))['total'] or 0
         )
@@ -131,14 +158,14 @@ def calculate_total_extraction(adminBund):
     return total_m3_d
 
 
-def calculate_total_production_day(adminBund=None):
-    """Total water production in m³/day (extraction + imported).
+def calculate_total_production_day(adminBund=None, volumes=None):
+    """Total water production in m³/day (extraction + imported); `volumes` as in calculate_total_extraction.
 
     DAG edges:  Total_Extraction → Total_Water_Prod
                 Imported_Water   → Total_Water_Prod
     """
     if adminBund:
-        extraction_m3_d = calculate_total_extraction(adminBund)
+        extraction_m3_d = calculate_total_extraction(adminBund, volumes)
     else:
         extraction_m3_d = (
             ExtractionWater.objects.filter(is_active=True)
@@ -188,8 +215,9 @@ def calculate_supply_security(adminBund, year=None):
 
 # ── Energy & Emissions ───────────────────────────────────────────────
 
-def calculate_energy_consumption(adminBund):
-    """Total energy consumption from pumping in kWh/day.
+def calculate_energy_consumption(adminBund, volumes=None):
+    """Total energy consumption from pumping in kWh/day; `volumes` ({well pk: Mm3/yr}) is the dashboard
+    what-if: those wells pump the hours their volume needs.
 
     DAG edges:  Total_Extraction   → Energy_Consumption
                 Total_Water_Prod   → Energy_Consumption
@@ -199,14 +227,19 @@ def calculate_energy_consumption(adminBund):
         is_active=True,
         geom__intersects=adminBund.geom,
     )
-    total_kwh_day = wells.aggregate(
-        total=Sum(
-            ExpressionWrapper(
-                F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(),
-                output_field=FloatField(),
+    if volumes:
+        total_kwh_day = sum(
+            w.pumpEnergyRate_kWh_h * hours for w in wells.filter(pumpEnergyRate_kWh_h__isnull=False)
+            if (hours := _what_if_hours(w, volumes)) is not None)
+    else:
+        total_kwh_day = wells.aggregate(
+            total=Sum(
+                ExpressionWrapper(
+                    F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(),
+                    output_field=FloatField(),
+                )
             )
-        )
-    )['total'] or 0
+        )['total'] or 0
 
     # Add water treatment energy if available
     wt_energy = (
@@ -217,8 +250,8 @@ def calculate_energy_consumption(adminBund):
     return total_kwh_day + wt_energy
 
 
-def calculate_co2_emission(adminBund):
-    """Total CO₂ emissions from extraction pumps in kg CO₂/day.
+def calculate_co2_emission(adminBund, volumes=None):
+    """Total CO₂ emissions from extraction pumps in kg CO₂/day; `volumes` as in calculate_energy_consumption.
 
     DAG edge:  Total_Extraction → CO2_Emission
     """
@@ -227,6 +260,9 @@ def calculate_co2_emission(adminBund):
         geom__intersects=adminBund.geom,
         pumpEmission_day_kg_CO2__isnull=False,
     )
+    if volumes:
+        return sum(w.pumpEmissionRate_kg_CO2_h * hours for w in wells
+                   if (hours := _what_if_hours(w, volumes)) is not None)
     return wells.aggregate(total=Sum('pumpEmission_day_kg_CO2'))['total'] or 0
 
 
