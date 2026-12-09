@@ -688,6 +688,20 @@ A users location is each property (home); its users are its residents $r_k$ (\co
 \end{align}
 \code{households\_covered}/\code{households\_total} count the city's dwellings within $b$ of a pipe / in total. Cities whose users locations are stored inputs (no properties) keep the former rule: households of neighbourhoods intersecting $G_{\text{buffer}}$ over $\sum$ \code{usersTotal}. \textbf{DAG edges:} \dagedge{Network $\rightarrow$ Coverage\_WS\_Area}, \dagedge{CityArea $\rightarrow$ Coverage\_WS\_Area}, \dagedge{NumberUsers $\rightarrow$ Coverage\_WS} --- \statusdone{}
 
+\paragraph{Water supply cost per user} (\code{watersupply/calculations/chain.py::cost\_per\_user\_EUR\_yr}, stored by \code{OPEX.save()} as \code{costPerUser\_EUR\_yr}):
+\begin{equation}
+  c_u = \frac{C_{\text{OPEX}}}{\sum_n U_n}
+\end{equation}
+($C_{\text{OPEX}}$: \code{totalOPEX\_EUR} in EUR/year; $U_n$: \code{usersTotal} of each users location; $c_u$ in EUR per user per year; the divisor is stored as \code{users\_count}.) Without users or cost the stored value is kept. The share of income is not derived yet (\code{userAffordability\_PCT} is an input). \textbf{DAG edge:} \dagedge{NumberUsers $\rightarrow$ Water\_Tariff\_Afford} --- \statuspartial{}
+
+\paragraph{Demand-driven extraction} (\code{watersupply/calculations/extraction.py::plan\_allocation}, \code{chain.py::allocate\_extraction\_Mm3\_yr}, \code{well\_capacity\_Mm3\_yr}, \code{extraction\_limit\_Mm3\_yr}). For the wells on the estimated basis:
+\begin{align}
+  L_i &= \min(P_i,\ 3600 \cdot 24 \cdot 365 \cdot Q_{\max,i} / 10^{6}) \
+  R &= 365 \sum_c D_c - I - F \
+  x_i &= L_i \cdot \min\!\big(1,\ R / \textstyle\sum_j L_j\big)
+\end{align}
+($P_i$: \code{permit\_Mm3\_yr}; $Q_{\max,i}$: \code{pumpMaxFlow\_m3\_s}; a missing term is left out, a well with neither is not allocated; $D_c$: latest \code{demandDay} of each city in Mm$^3$/day; $I$: imported water in Mm$^3$/yr; $F$: volume of the wells on the actual basis and of those without a limit; $x_i$: \code{demand\_extraction\_Mm3\_yr}.) When $R$ exceeds $\sum L_j$ every well is at its limit and the demand is not met (shown by \code{Supply\_Security}). Wells on the actual basis keep the utility's \code{current\_extraction\_Mm3\_yr}. The pump then runs $h_i = \min(24,\ 10^{6}\, x_i / (365 \cdot 3600\, Q_i))$ hours a day ($Q_i$: \code{pumpflow\_m3\_s}), so its energy $E_i = \text{\code{pumpEnergyRate\_kWh\_h}} \cdot h_i$ (priced in OPEX) and its emissions follow the volume; without a pump flow the scheduled hours stay. One supply system. \textbf{DAG edge:} \dagedge{Total\_Water\_Demand $\rightarrow$ Total\_Extraction} --- \statusdone{}
+
 \subsection{Urban area outside the network --- \code{CoverageWaterSupply.save()}}
 \textbf{Location:} \code{watersupply/calculations/network\_gap.py::urban\_gap}; \code{watersupply/models.py::CoverageWaterSupply.\_set\_urban\_gap}; receiver \code{watersupply/signals.py::urban\_area\_updated} $\leftarrow$ \code{physicalEnv.signals.urban\_area\_changed}
 

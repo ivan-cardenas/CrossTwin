@@ -125,6 +125,84 @@ def household_water_cost(consumption_L_d, household_size, tariff_EUR_m3):
     return m3, m3 * tariff_EUR_m3
 
 
+HOURS_PER_DAY = 24
+SECONDS_PER_HOUR = 3600
+
+
+def well_capacity_Mm3_yr(pump_max_flow_m3_s):
+    """
+    Physical yearly capacity of a well station in Mm3/year: its maximum pump
+    flow running all day, all year (m3/s x 3600 x 24 x 365 / 1e6). None without
+    a maximum flow. The operation time is the current schedule, not a limit.
+
+    DAG edge: Total_Water_Demand -> Total_Extraction (capacity limit)
+    """
+    if not pump_max_flow_m3_s or pump_max_flow_m3_s <= 0:
+        return None
+    return pump_max_flow_m3_s * SECONDS_PER_HOUR * HOURS_PER_DAY * DAYS_PER_YEAR / 1e6
+
+
+def effective_operation_hours(volume_Mm3_yr, pump_flow_m3_s, scheduled_hours):
+    """
+    Hours a pump runs per day to deliver `volume_Mm3_yr`: V / (Q x 3600) / 365,
+    at most 24 h. A well asked for a (demand-driven) volume runs that long, so
+    its pump energy, cost and emissions follow the volume; without a volume or
+    a pump flow the scheduled hours stay.
+
+    DAG edge: Total_Water_Demand -> Total_Extraction -> Energy_Consumption
+    """
+    if volume_Mm3_yr is None or not pump_flow_m3_s or pump_flow_m3_s <= 0:
+        return scheduled_hours
+    hours = volume_Mm3_yr * 1e6 / DAYS_PER_YEAR / (pump_flow_m3_s * SECONDS_PER_HOUR)
+    return min(float(HOURS_PER_DAY), hours)
+
+
+def extraction_limit_Mm3_yr(permit_Mm3_yr, capacity_Mm3_yr):
+    """
+    Most a well can extract in a year: the lower of its legal extraction permit
+    and its pump capacity. None when neither is known (an unlimited well is not
+    allocated to).
+
+    DAG edge: Total_Water_Demand -> Total_Extraction (permit and capacity limits)
+    """
+    limits = [v for v in (permit_Mm3_yr, capacity_Mm3_yr) if v is not None]
+    return max(min(limits), 0.0) if limits else None
+
+
+def allocate_extraction_Mm3_yr(required_Mm3_yr, limits_Mm3_yr):
+    """
+    Share the extraction the demand asks for over wells, in proportion to their
+    limits (so each gets the same fraction of its limit and none passes it):
+
+        x_i = L_i x min(1, R / sum(L))
+
+    required_Mm3_yr: R, demand not covered by imports and by wells without a limit;
+    limits_Mm3_yr: {well id: L_i} (limits from extraction_limit_Mm3_yr).
+    Returns {well id: x_i}; all wells at their limit when R exceeds sum(L), i.e.
+    the demand is then not met (shown by Supply_Security).
+
+    DAG edge: Total_Water_Demand -> Total_Extraction
+    """
+    total = sum(limits_Mm3_yr.values())
+    if not total:
+        return {k: 0.0 for k in limits_Mm3_yr}
+    fraction = min(1.0, max(required_Mm3_yr, 0.0) / total)
+    return {k: limit * fraction for k, limit in limits_Mm3_yr.items()}
+
+
+def cost_per_user_EUR_yr(total_cost_EUR, users):
+    """
+    Yearly water supply cost carried by each user: the overall cost divided
+    evenly over the total number of users (EUR/year / users = EUR/user/year).
+    None without a cost or without users, so callers keep the stored value.
+
+    DAG edge: NumberUsers -> Water_Tariff_Afford
+    """
+    if total_cost_EUR is None or not users or users <= 0:
+        return None
+    return total_cost_EUR / users
+
+
 def share_pct(part, total):
     """part / total in percent, one decimal (0 without a total)."""
     return round(part / total * 100, 1) if total else 0

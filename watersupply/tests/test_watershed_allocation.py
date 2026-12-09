@@ -39,7 +39,9 @@ RD = settings.COORDINATE_SYSTEM
 FLOW_M3_S = 0.01  # 864 m3/day
 DEMAND_M3_D = 1000
 # pumping 24 h at FLOW_M3_S, no measured yearly extraction
-WELL_VOLUME = dict(pumpflow_m3_s=FLOW_M3_S, OperationTime_h_day=24.0, current_extraction_Mm3_yr=None)
+# no pump maximum and no permit: a well without a limit is not allocated demand (extraction.plan_allocation)
+WELL_VOLUME = dict(pumpflow_m3_s=FLOW_M3_S, pumpMaxFlow_m3_s=None, OperationTime_h_day=24.0,
+                   current_extraction_Mm3_yr=None)
 
 
 class WatershedTestCase(TestCase):

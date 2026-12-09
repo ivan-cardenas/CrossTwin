@@ -1,0 +1,56 @@
+{% load humanize l10n %}
+{# Extraction tab of the water panel (watersupply/views.py::extraction_wells): the unit's wells with the #}
+{# utility's figures, editable by staff. Swapped as a whole after every save. Reuses the .projects-* styles. #}
+<div id="water-extraction" class="projects-tab" data-tab-label="Extraction"
+     hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+     data-list-url="{% url 'watersupply:extraction_wells' level location %}">
+  <div class="projects-head">
+    <span class="card-label">Extraction wells</span>
+    <span class="projects-count">{{ wells|length }} in {{ location }}</span>
+  </div>
+  {% if extraction_message %}<div class="projects-message" role="status">{{ extraction_message }}</div>{% endif %}
+  {% if can_edit_wells and wells %}
+  <div class="project-actions" style="margin-bottom:8px;">
+    <span class="projects-count">All wells:</span>
+    <button type="button" class="project-btn" hx-post="{% url 'watersupply:extraction_basis' level location %}"
+            hx-vals='{"basis": "actual"}' hx-target="#water-extraction" hx-swap="outerHTML"
+            title="Use the utility's actual extraction for every well here">Actual</button>
+    <button type="button" class="project-btn" hx-post="{% url 'watersupply:extraction_basis' level location %}"
+            hx-vals='{"basis": "estimated"}' hx-target="#water-extraction" hx-swap="outerHTML"
+            title="Let the water demand set the extraction of every well here, within its permit and pump capacity">Estimated</button>
+  </div>
+  {% endif %}
+  {% if wells %}
+  <ul class="projects-list">
+    {% for w in wells %}
+    <li class="project-row" id="well-{{ w.pk|unlocalize }}">
+      <div class="project-main">
+        <div class="project-name">{{ w.stationName }}</div>
+        <div class="project-meta">
+          <span class="project-status is-{{ w.extraction_basis }}">{{ w.get_extraction_basis_display }}</span>
+          · actual {% if w.current_extraction_Mm3_yr is not None %}{{ w.current_extraction_Mm3_yr|floatformat:3 }}{% else %}–{% endif %} Mm³/yr
+          · estimated {% if w.demand_extraction_Mm3_yr is not None %}{{ w.demand_extraction_Mm3_yr|floatformat:3 }}{% else %}–{% endif %} Mm³/yr
+        </div>
+        <div class="project-meta">
+          permit {% if w.permit_Mm3_yr is not None %}{{ w.permit_Mm3_yr|floatformat:3 }}{% else %}–{% endif %}
+          · limit {% if w.limit_Mm3_yr is not None %}{{ w.limit_Mm3_yr|floatformat:3 }}{% else %}none{% endif %} Mm³/yr
+        </div>
+      </div>
+      {% if can_edit_wells %}
+      <div class="project-actions">
+        <button type="button" class="project-btn"
+                hx-get="{% url 'watersupply:extraction_well_edit' level location w.pk %}"
+                hx-target="#well-{{ w.pk|unlocalize }}" hx-swap="outerHTML"
+                title="Edit this well's figures"><span class="bi bi-pencil" aria-hidden="true"></span> Edit</button>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="projects-empty">No active extraction wells in {{ location }}.</p>
+  {% endif %}
+  {% if not can_edit_wells and wells %}
+  <p class="projects-empty">Log in as a staff user to edit the utility's extraction figures.</p>
+  {% endif %}
+</div>

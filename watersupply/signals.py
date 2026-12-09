@@ -84,6 +84,46 @@ def _refresh_latest_opex():
     _resave(OPEX.objects.order_by('-year', '-id')[:1])
 
 
+def _refresh_extraction_allocation():
+    """
+    Re-derive each active well's demand-driven extraction (ExtractionWater.
+    demand_extraction_Mm3_yr, limited by permit and pump capacity) and, where a
+    value changed, refresh what reads it: the production records of the wells'
+    sources, the latest OPEX and the supply security. update() (no post_save),
+    so it cannot re-enter the well receiver. Queued while deferred_water_refresh()
+    is active.
+
+    DAG edge: Total_Water_Demand -> Total_Extraction
+    """
+    pending = getattr(_deferred, "allocation", None)
+    if pending is not None:
+        pending.add(True)
+        return
+    from core.cache import bump_layer_version
+
+    from .calculations.extraction import plan_allocation
+
+    plan = plan_allocation()
+    changed_sources = set()
+    for well in ExtractionWater.objects.filter(is_active=True):
+        new = None if plan is None else plan.get(well.pk)
+        old = well.demand_extraction_Mm3_yr
+        if (new is None) != (old is None) or (new is not None and abs(new - old) > 1e-12):
+            well.demand_extraction_Mm3_yr = new
+            well.derive_emissions()   # the pump runs as long as the volume needs
+            ExtractionWater.objects.filter(pk=well.pk).update(
+                demand_extraction_Mm3_yr=new, pumpEmissionRate_kg_CO2_h=well.pumpEmissionRate_kg_CO2_h,
+                pumpEmission_day_kg_CO2=well.pumpEmission_day_kg_CO2,
+                pumpEmission_year_kg_CO2=well.pumpEmission_year_kg_CO2)
+            changed_sources.add(well.source_id)
+    if not changed_sources:
+        return
+    bump_layer_version(ExtractionWater)
+    _resave(TotalWaterProduction.objects.filter(source__in=changed_sources).distinct())
+    _refresh_latest_opex()
+    _refresh_latest_supply_security()
+
+
 def _refresh_latest_supply_security(city_ids=None):
     """Re-save the most recent SupplySecurity record of each given city (all if None)."""
     pending = getattr(_deferred, "security", None)
@@ -186,12 +226,13 @@ def deferred_water_refresh():
     _deferred.freshwater = set()
     _deferred.users = set()
     _deferred.coverage = set()
+    _deferred.allocation = set()
 
     def take():
         queued = (_deferred.pending, _deferred.security, _deferred.freshwater,
-                  _deferred.users, _deferred.coverage)
+                  _deferred.users, _deferred.coverage, _deferred.allocation)
         _deferred.pending = _deferred.security = _deferred.freshwater = None
-        _deferred.users = _deferred.coverage = None
+        _deferred.users = _deferred.coverage = _deferred.allocation = None
         return queued
 
     # The LeakageIndex refreshes requested by the block and by the flush below
@@ -212,7 +253,7 @@ def deferred_water_refresh():
 
 
 def _flush_water_refresh(city_ids, security_city_ids=(), freshwater_ids=(),
-                         users_neighborhood_ids=(), coverage_city_ids=()):
+                         users_neighborhood_ids=(), coverage_city_ids=(), allocation=()):
     if users_neighborhood_ids or coverage_city_ids:
         _refresh_users(users_neighborhood_ids, coverage_city_ids)
     security_city_ids = set(security_city_ids)
@@ -225,8 +266,16 @@ def _flush_water_refresh(city_ids, security_city_ids=(), freshwater_ids=(),
         finally:
             security_city_ids |= _deferred.security
             _deferred.security = None
-    for city_id in city_ids:
-        _refresh_city_water(city_id)
+    # The demand records re-saved below each ask for an allocation: run it once.
+    _deferred.allocation = set()
+    try:
+        for city_id in city_ids:
+            _refresh_city_water(city_id)
+        wanted = bool(allocation) or bool(_deferred.allocation)
+    finally:
+        _deferred.allocation = None
+    if wanted:   # new demand records change what the wells are asked for
+        _refresh_extraction_allocation()
     # cities whose chain was just re-run already have a fresh SupplySecurity
     _refresh_latest_supply_security(set(security_city_ids) - set(city_ids))
 
@@ -299,7 +348,14 @@ def consumption_saved(sender, instance, raw=False, **kwargs):
 @receiver(post_save, sender=TotalWaterDemand, dispatch_uid="water_demand_saved")
 def demand_saved(sender, instance, raw=False, **kwargs):
     if not raw:
+        _refresh_extraction_allocation()   # DAG edge: Total_Water_Demand -> Total_Extraction
         _resave(SupplySecurity.objects.filter(city_id=instance.city_id, year=instance.year))
+
+
+@receiver(post_delete, sender=TotalWaterDemand, dispatch_uid="water_demand_deleted")
+def demand_deleted(sender, instance, **kwargs):
+    """DAG edge: Total_Water_Demand -> Total_Extraction"""
+    _refresh_extraction_allocation()
 
 
 # ── extraction / imported water -> production, OPEX, supply security ─
@@ -309,6 +365,7 @@ def demand_saved(sender, instance, raw=False, **kwargs):
 def extraction_changed(sender, instance, raw=False, **kwargs):
     if raw:
         return
+    _refresh_extraction_allocation()   # permit, capacity or activity changed: DAG edge Total_Water_Demand -> Total_Extraction
     _resave(TotalWaterProduction.objects.filter(source=instance.source_id).distinct())
     _refresh_latest_opex()
     # The well's water is shared by every city of its watershed, wherever the well lies
@@ -344,6 +401,7 @@ def watershed_changed(sender, instance, raw=False, **kwargs):
 def imported_changed(sender, instance, raw=False, **kwargs):
     if raw:
         return
+    _refresh_extraction_allocation()   # imports cover part of the demand
     if instance.pk:
         _resave(TotalWaterProduction.objects.filter(source_imported=instance.pk).distinct())
     _refresh_latest_opex()
@@ -453,6 +511,7 @@ def _refresh_users_now(neighborhood_ids, coverage_city_ids):
             Neighborhood.objects.filter(pk__in=neighborhood_ids, district__isnull=False)
             .values_list('district__city_id', flat=True))
     _resave(CoverageWaterSupply.objects.filter(city_id__in=coverage_city_ids - {None}))
+    _refresh_latest_opex()   # DAG edge: NumberUsers -> Water_Tariff_Afford (once per refresh)
 
 
 def _city_neighborhoods(city_id):
@@ -599,6 +658,20 @@ def users_changed(sender, instance, raw=False, **kwargs):
     _resave(CoverageWaterSupply.objects.filter(
         city__isnull=False, city__district__neighborhood=instance.neighborhood_id
     ).distinct())
+
+
+@receiver(post_save, sender=UsersLocation, dispatch_uid="water_users_cost_saved")
+@receiver(post_delete, sender=UsersLocation, dispatch_uid="water_users_cost_deleted")
+def users_cost_changed(sender, instance, raw=False, **kwargs):
+    """
+    The total number of users is the divisor of the supply cost per user: re-save
+    the latest OPEX record. Inside a users refresh the refresh does it once at its end.
+
+    DAG edge: NumberUsers -> Water_Tariff_Afford
+    """
+    if raw or _in_users_refresh():
+        return
+    _refresh_latest_opex()
 
 
 # ── non-revenue water -> ILI of the year ─────────────────────────────

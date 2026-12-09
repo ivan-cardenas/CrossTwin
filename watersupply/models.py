@@ -1,6 +1,6 @@
 from django.contrib.gis.db import models
 from django.db.models import Case, ExpressionWrapper, F, FloatField, OuterRef, Q, Subquery, Sum, Value, When
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Least
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from administrative.models import Province, City, Neighborhood
@@ -518,6 +518,23 @@ class ExtractionWater(models.Model):
         null=True, blank=True,
         help_text="Current actual extraction in Mm³/yr"
     )
+    class ExtractionBasis(models.TextChoices):
+        ACTUAL = 'actual', 'Actual (utility data)'
+        ESTIMATED = 'estimated', 'Estimated from demand'
+
+    extraction_basis = models.CharField(
+        max_length=10, choices=ExtractionBasis.choices, default=ExtractionBasis.ACTUAL,
+        help_text="Actual: the utility's extraction (current_extraction_Mm3_yr, else the pump volume). "
+                  "Estimated: the extraction the water demand asks of this well, within its permit and "
+                  "pump capacity (demand_extraction_Mm3_yr)"
+    )
+    demand_extraction_Mm3_yr = models.FloatField(
+        null=True, blank=True, editable=False,
+        help_text="Extraction the water demand asks of this well, within its permit and pump capacity "
+                  "(Mm³/yr; derived by watersupply.calculations.extraction, never typed). Set only for "
+                  "wells on the estimated basis; when set it replaces current_extraction_Mm3_yr in "
+                  "volumes and OPEX"
+    )
     num_wells = models.IntegerField(
         null=True, blank=True,
         help_text="Number of individual wells at this station"
@@ -572,25 +589,75 @@ class ExtractionWater(models.Model):
         return f"{self.source} - {self.stationName}"
 
     @staticmethod
-    def volume_m3_d():
+    def volume_m3_d(allocated=True):
         """
         Database expression for a well's extracted volume in m3/day, the one
         definition used by the extraction indicator and TotalWaterProduction:
+          0. the demand-driven extraction (demand_extraction_Mm3_yr, unless allocated=False),
           1. the measured yearly extraction (current_extraction_Mm3_yr * 1e6 / 365),
           2. else pump flow x operation time (m3/s * h/day * 3600 s/h),
           3. else pump flow running all day (m3/s * 86400).
         NULL when none is known, so such a well adds nothing to a Sum.
         """
-        return Coalesce(
+        sources = [
             ExpressionWrapper(F('current_extraction_Mm3_yr') * 1e6 / 365.0, output_field=FloatField()),
             ExpressionWrapper(F('pumpflow_m3_s') * F('OperationTime_h_day') * 3600.0, output_field=FloatField()),
             ExpressionWrapper(F('pumpflow_m3_s') * 86400.0, output_field=FloatField()),
+        ]
+        if allocated:
+            sources.insert(0, ExpressionWrapper(
+                F('demand_extraction_Mm3_yr') * 1e6 / 365.0, output_field=FloatField()))
+        return Coalesce(*sources, output_field=FloatField())
+
+    @staticmethod
+    def operation_hours():
+        """
+        Database expression for a well's pumping hours per day: the hours needed
+        for its demand-driven extraction (chain.effective_operation_hours, at most
+        24 h) when it has one and a pump flow, else the scheduled OperationTime_h_day.
+        Pump energy (kWh/day = rate x hours) is read through it, so it follows the volume.
+
+        DAG edge: Total_Extraction -> Energy_Consumption
+        """
+        needed = Least(
+            Value(24.0),
+            ExpressionWrapper(F('demand_extraction_Mm3_yr') * 1e6 / 365.0 / (F('pumpflow_m3_s') * 3600.0),
+                              output_field=FloatField()),
+            output_field=FloatField())
+        return Case(
+            When(Q(demand_extraction_Mm3_yr__isnull=False, pumpflow_m3_s__gt=0), then=needed),
+            default=F('OperationTime_h_day'),
             output_field=FloatField(),
         )
+
+    def effective_hours(self):
+        """operation_hours() for this instance."""
+        from .calculations.chain import effective_operation_hours
+
+        return effective_operation_hours(
+            self.demand_extraction_Mm3_yr, self.pumpflow_m3_s, self.OperationTime_h_day)
+
+    def derive_emissions(self):
+        """Pump emissions (kg CO2) from the energy rate x emission factor x the pumping hours."""
+        hours = self.effective_hours()
+        if self.pumpEnergyRate_kWh_h is not None and self.pumpEmmissionFactor_kg_CO2_kWh is not None:
+            self.pumpEmissionRate_kg_CO2_h = self.pumpEnergyRate_kWh_h * self.pumpEmmissionFactor_kg_CO2_kWh
+            if hours is not None:
+                self.pumpEmission_day_kg_CO2 = self.pumpEmissionRate_kg_CO2_h * hours
+                self.pumpEmission_year_kg_CO2 = self.pumpEmission_day_kg_CO2 * 365
+            else:
+                self.pumpEmission_day_kg_CO2 = self.pumpEmission_year_kg_CO2 = None
+        else:
+            self.pumpEmissionRate_kg_CO2_h = None
+            self.pumpEmission_day_kg_CO2 = None
+            self.pumpEmission_year_kg_CO2 = None
 
     def save(self, *args, **kwargs):
         """
         DAG edges: Available_FW -> Total_Extraction
+                   Total_Water_Demand -> Total_Extraction  (demand_extraction_Mm3_yr is
+                       set after the save by signals._refresh_extraction_allocation,
+                       limited by permit_Mm3_yr and the pump capacity)
                    Total_Extraction -> Energy_Consumption / CO2_Emission
         Derived here: source (from location, only if not given), pump emissions,
         OPEX per m3, CO2 cost per m3 and drought damage per m3. OPEX and the two
@@ -614,18 +681,8 @@ class ExtractionWater(models.Model):
                 )
             self.source = source
 
-        # Emissions (kg CO2) from pump energy rate x emission factor
-        if self.pumpEnergyRate_kWh_h is not None and self.pumpEmmissionFactor_kg_CO2_kWh is not None:
-            self.pumpEmissionRate_kg_CO2_h = self.pumpEnergyRate_kWh_h * self.pumpEmmissionFactor_kg_CO2_kWh
-            if self.OperationTime_h_day is not None:
-                self.pumpEmission_day_kg_CO2 = self.pumpEmissionRate_kg_CO2_h * self.OperationTime_h_day
-                self.pumpEmission_year_kg_CO2 = self.pumpEmission_day_kg_CO2 * 365
-            else:
-                self.pumpEmission_day_kg_CO2 = self.pumpEmission_year_kg_CO2 = None
-        else:
-            self.pumpEmissionRate_kg_CO2_h = None
-            self.pumpEmission_day_kg_CO2 = None
-            self.pumpEmission_year_kg_CO2 = None
+        # Emissions (kg CO2) from pump energy rate x emission factor x pumping hours
+        self.derive_emissions()
 
         # OPEX per m3 = labor + energy + chemicals + tax (missing parts count as 0,
         # but leave it unset if none of them is known)
@@ -636,7 +693,8 @@ class ExtractionWater(models.Model):
 
         # Environmental costs come from the latest EnvironmentalCosts record
         costs = EnvironmentalCosts.current()
-        volume_m3_day = self.pumpflow_m3_s * self.OperationTime_h_day * 3600 if self.pumpflow_m3_s is not None and self.OperationTime_h_day is not None else None
+        hours = self.effective_hours()
+        volume_m3_day = self.pumpflow_m3_s * hours * 3600 if self.pumpflow_m3_s is not None and hours is not None else None
 
         # CO2 cost per m3 = (kg CO2 per day / m3 per day) * EUR per kg CO2
         if self.co2_cost_EUR_m3 is None and costs and self.pumpEmission_day_kg_CO2 is not None and volume_m3_day:
@@ -1041,8 +1099,14 @@ class OPEX(models.Model):
     totalOPEX_EUR = models.FloatField(help_text="Total OPEX in EUR")
     OPEX_recovered_EUR = models.FloatField(null=True, help_text="OPEX recovered in EUR")
     OPEX_recovered_PCT = models.FloatField(null=True, help_text="OPEX recovered in percent")
+    costPerUser_EUR_yr = models.FloatField(
+        null=True, blank=True, editable=False,
+        help_text="Water supply cost per user: totalOPEX_EUR divided evenly over users_count (EUR per user per year)")
+    users_count = models.IntegerField(
+        null=True, blank=True, editable=False,
+        help_text="Total water users (sum of UsersLocation.usersTotal) the cost per user is divided over")
     last_updated = models.DateTimeField(default=timezone.now)
-    
+
     def __str__(self):
         return f"{self.year}: {self.UnitaryOPEX_EUR_m3} EUR/m3"
     
@@ -1052,6 +1116,9 @@ class OPEX(models.Model):
                    Energy_Consumption -> OPEX
                    Imported_Water -> OPEX, WT_Cost -> OPEX, Network -> OPEX
                    Metered_Res_Water -> OPEX_Recovery
+                   NumberUsers -> Water_Tariff_Afford  (costPerUser_EUR_yr =
+                       totalOPEX_EUR / Σ usersTotal; users_count stores the divisor;
+                       both kept when there are no users)
         totalOPEX_EUR = extraction (opex/m3 x current extraction; for a well
                         with pump energy data its energy_EUR_m3 share is left out)
                       + pumping energy (pump kWh/day x 365 x the electricity
@@ -1073,8 +1140,10 @@ class OPEX(models.Model):
         from watersupply.calculations.chain import energy_cost_EUR_yr
 
         wells = ExtractionWater.objects.filter(is_active=True)
-        pumped = Q(pumpEnergyRate_kWh_h__isnull=False, OperationTime_h_day__isnull=False)
-        volume_m3_yr_expr = F('current_extraction_Mm3_yr') * 1e6
+        pumped = Q(pumpEnergyRate_kWh_h__isnull=False) & (
+            Q(OperationTime_h_day__isnull=False) | Q(demand_extraction_Mm3_yr__isnull=False, pumpflow_m3_s__gt=0))  # energy = rate x operation_hours()
+        volume_m3_yr_expr = Coalesce(
+            F('demand_extraction_Mm3_yr'), F('current_extraction_Mm3_yr')) * 1e6
         extraction = wells.aggregate(
             cost=Sum(Case(
                 When(pumped, then=ExpressionWrapper(
@@ -1092,7 +1161,7 @@ class OPEX(models.Model):
                 Province.objects.filter(geom__contains=OuterRef('geom')).values('pk')[:1]))
             .values('province_id')
             .annotate(kwh_day=Sum(ExpressionWrapper(
-                F('pumpEnergyRate_kWh_h') * F('OperationTime_h_day'), output_field=FloatField())))
+                F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(), output_field=FloatField())))
         )
         energy_cost = sum(
             energy_cost_EUR_yr(row['kwh_day'] or 0, ElectricityCost.price(
@@ -1129,9 +1198,16 @@ class OPEX(models.Model):
         else:
             self.OPEX_recovered_PCT = None
 
+        from watersupply.calculations.chain import cost_per_user_EUR_yr
+        users = UsersLocation.objects.aggregate(total=Sum('usersTotal'))['total']
+        per_user = cost_per_user_EUR_yr(self.totalOPEX_EUR, users)
+        if per_user is not None:
+            self.costPerUser_EUR_yr = per_user
+            self.users_count = users
+
         self.last_updated = timezone.now()
         super().save(*args, **kwargs)
-    
+
     class Meta:
         verbose_name = "OPEX"
         verbose_name_plural = "OPEX Records"
@@ -1220,7 +1296,7 @@ class TotalWaterProduction(models.Model):
         extraction = wells.aggregate(
             m3_day=Sum(ExtractionWater.volume_m3_d()),
             kwh_day=Sum(ExpressionWrapper(
-                F('pumpEnergyRate_kWh_h') * F('OperationTime_h_day'),
+                F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(),
                 output_field=FloatField())),
         )
 

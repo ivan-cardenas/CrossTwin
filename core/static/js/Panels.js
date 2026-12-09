@@ -475,7 +475,11 @@ function syncPanelTabs() {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     if (btn.dataset.tab === 'calculate') btn.hidden = !tools.length;
     if (btn.dataset.tab === 'whatif') btn.hidden = !planning;
-    if (btn.dataset.tab === 'projects') btn.hidden = !hasProjects;
+    if (btn.dataset.tab === 'projects') {
+      btn.hidden = !hasProjects;
+      // the lens names its tab (housing: Projects, water: Extraction)
+      btn.textContent = body.querySelector('.lens-panel .projects-tab')?.dataset.tabLabel || 'Projects';
+    }
   });
   if (tab) side.dataset.tab = tab; else delete side.dataset.tab;
   body.hidden = tab === 'calculate';

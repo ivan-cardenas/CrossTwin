@@ -288,6 +288,7 @@ digraph CrossTwin {
     
     Infiltration        -> Available_FW;
     Available_FW        -> Total_Extraction;
+    Total_Water_Demand  -> Total_Extraction;
 
     Total_Extraction    -> Total_Water_Prod;
     Total_Extraction    -> Area_Drought;

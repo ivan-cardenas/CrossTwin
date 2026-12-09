@@ -445,6 +445,7 @@ def water_indicators(request, level, location, year):
         'location':   location,
         'year':       year,
         'indicators': indicators,
+        **_extraction_context(request, level, location),
         **_population_context(pop_scenario, pop_growth, climate_key),
     }
 
@@ -486,3 +487,72 @@ def unserved_homes(request):
         except ValueError as exc:
             return problem(400, exc)
     return HttpResponse(unserved_properties(bbox), content_type='application/json')
+
+
+# -- extraction tab: the utility's figures per well ----------------------------
+# Water utilities know their actual extraction. The Extraction tab lists the
+# wells of the unit with the actual figure, the demand-driven estimate, the
+# permit and the pump capacity; staff edit them in place and switch a well (or
+# all wells of the unit) between the actual and the estimated extraction.
+# Saves go through the model, so production, OPEX and supply security follow.
+
+def _extraction_context(request, level, location):
+    unit = resolve_admin_unit(level, location)
+    wells = (ExtractionWater.objects.filter(is_active=True, geom__intersects=unit.geom)
+             .order_by('stationName', 'pk') if unit is not None else ExtractionWater.objects.none())
+    wells = list(wells)
+    from .calculations.extraction import well_limit
+    for well in wells:
+        well.limit_Mm3_yr = well_limit(well)
+    return {'wells': wells, 'level': level, 'location': location,
+            'can_edit_wells': request.user.is_staff}
+
+
+def _extraction_list(request, level, location, message=None, status=200):
+    context = _extraction_context(request, level, location)
+    context['extraction_message'] = message
+    return render(request, 'watersupply/partials/extraction_list.html', context, status=status)
+
+
+def extraction_wells(request, level, location):
+    """The Extraction tab's list of the unit's wells (partial)."""
+    return _extraction_list(request, level, location)
+
+
+def extraction_well_edit(request, level, location, pk):
+    """GET: the inline form of one well; POST (staff): save it and return the list."""
+    from .forms import ExtractionWellForm
+
+    well = ExtractionWater.objects.filter(pk=pk).first()
+    if well is None:
+        return _extraction_list(request, level, location, f"Well {pk} does not exist.", status=404)
+    if not request.user.is_staff:
+        return _extraction_list(request, level, location, "Log in as a staff user to edit extraction data.", status=403)
+    form = ExtractionWellForm(request.POST or None, instance=well)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        return _extraction_list(request, level, location, f"Saved “{well.stationName}”.")
+    return render(request, 'watersupply/partials/extraction_form.html',
+                  {'form': form, 'well': well, 'level': level, 'location': location},
+                  status=400 if request.method == 'POST' else 200)
+
+
+def extraction_basis(request, level, location):
+    """POST (staff): put every well of the unit on the actual or the estimated extraction."""
+    from .signals import deferred_water_refresh
+
+    if request.method != 'POST':
+        return _extraction_list(request, level, location, "Use the buttons of the Extraction tab.", status=405)
+    if not request.user.is_staff:
+        return _extraction_list(request, level, location, "Log in as a staff user to edit extraction data.", status=403)
+    basis = request.POST.get('basis')
+    if basis not in ExtractionWater.ExtractionBasis.values:
+        return _extraction_list(request, level, location, "Unknown extraction basis.", status=400)
+    wells = _extraction_context(request, level, location)['wells']
+    with deferred_water_refresh():
+        for well in wells:
+            if well.extraction_basis != basis:
+                well.extraction_basis = basis
+                well.save()
+    return _extraction_list(request, level, location,
+                            f"{len(wells)} well(s) now use the {ExtractionWater.ExtractionBasis(basis).label.lower()} extraction.")

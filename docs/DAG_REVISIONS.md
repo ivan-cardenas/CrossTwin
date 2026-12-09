@@ -173,6 +173,12 @@ The modelled price per m² of a dwelling is a price level at the WOZ year of the
 
 - Before: 106 distinct edges. After: 107 distinct edges (69 implemented, 8 partial, 28 gaps, 2 lagged).
 
+## 2026-12-09: `Total_Water_Demand -> Total_Extraction` added
+
+Extraction was a typed input, so the demand side (population, consumption per capita) never reached the extraction, the production cost (OPEX) or the cost per user (`NumberUsers -> Water_Tariff_Afford`). A utility extracts what its customers use, within each well's legal permit and pump capacity: the edge closes that chain (`Total_Population`, `ConsumptionCapita -> Total_Water_Demand -> Total_Extraction -> Total_Water_Prod -> OPEX`). Because utilities know their actual extraction, each well carries a basis switch: *actual* (default, the utility's figure) or *estimated* (this edge). No cycle: demand does not read extraction; `Supply_Security` compares the two.
+
+- Before: 108 distinct edges. After: 109 distinct edges (70 implemented, 16 partial, 21 gaps, 2 lagged).
+
 ## 2026-12-08: `Energy_Cost -> Income_Expenses` added
 
 A household's energy bill is one of its fixed expenses, like rent, mortgage and water (`Water_Tariff_Afford -> Income_Expenses`). `Energy_Cost` only fed the utility's pumping cost (`Energy_Cost -> Total_Water_Prod`) and energy use; the consumer side was missing. The Population panel prices the mean dwelling's gas and electricity use (CBS Wijken en Buurten) with the CBS consumer tariffs of the year (CBS 85592NED) and sets it against the area's household income (energy quote, `Energy/calculations/chain.py::household_energy_cost`). No loop: nothing flows from `Income_Expenses` back to `Energy_Cost`.

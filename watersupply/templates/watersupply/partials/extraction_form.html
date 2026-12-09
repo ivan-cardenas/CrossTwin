@@ -1,0 +1,24 @@
+{% load l10n %}
+{# Inline edit form of one well (watersupply/views.py::extraction_well_edit); replaces its row. #}
+<li class="project-row is-editing" id="well-{{ well.pk|unlocalize }}">
+  <form class="project-form"
+        hx-post="{% url 'watersupply:extraction_well_edit' level location well.pk %}"
+        hx-target="#water-extraction" hx-swap="outerHTML">
+    <div class="project-name">{{ well.stationName }}</div>
+    {% if form.non_field_errors %}<div class="project-errors">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}
+    <label class="project-field">
+      <span>{{ field.label }}</span>
+      {{ field }}
+      {% if field.errors %}<span class="project-errors">{{ field.errors|join:" " }}</span>{% endif %}
+    </label>
+    {% endfor %}
+    <p class="projects-empty">Actual: the utility's figure is used. Estimated: the water demand sets the extraction, within the lower of the permit and the pump's capacity (a well with neither keeps its actual figure).</p>
+    <div class="project-actions">
+      <button type="submit" class="project-btn is-primary">Save</button>
+      <button type="button" class="project-btn"
+              hx-get="{% url 'watersupply:extraction_wells' level location %}"
+              hx-target="#water-extraction" hx-swap="outerHTML">Cancel</button>
+    </div>
+  </form>
+</li>

@@ -202,7 +202,7 @@ def calculate_energy_consumption(adminBund):
     total_kwh_day = wells.aggregate(
         total=Sum(
             ExpressionWrapper(
-                F('pumpEnergyRate_kWh_h') * F('OperationTime_h_day'),
+                F('pumpEnergyRate_kWh_h') * ExtractionWater.operation_hours(),
                 output_field=FloatField(),
             )
         )

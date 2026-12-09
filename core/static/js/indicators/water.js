@@ -112,6 +112,19 @@
   // Re-run after every HTMX swap targeting #indicators-grid. Guarded so
   // re-running this script (e.g. the panel partial swapped back in) never
   // attaches a second listener.
+  // Extraction tab: htmx 1.9 does not swap 4xx answers, but the extraction views answer a refused or invalid
+  // edit (403/404/400) with the list or form carrying the message: show it.
+  if (!window._waterExtractionSwapAttached) {
+    window._waterExtractionSwapAttached = true;
+    document.body.addEventListener('htmx:beforeSwap', function (evt) {
+      const status = evt.detail.xhr && evt.detail.xhr.status;
+      if (status >= 400 && status < 500 && evt.detail.target && evt.detail.target.closest('#water-extraction')) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+  }
+
   if (!window._waterGaugeListenerAttached) {
     document.body.addEventListener('htmx:afterSwap', function (evt) {
       if (evt.detail.target.id === 'indicators-grid') window.initGauges();
