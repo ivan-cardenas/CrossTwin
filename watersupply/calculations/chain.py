@@ -202,6 +202,157 @@ def default_capex_EUR_m3(year):
     return DEFAULT_CAPEX_EUR_M3[max(years)] if years else None
 
 
+# Dutch drinking water sector, reference year 2024. Source: Vewin, Kerngegevens drinkwater 2025
+# (core/data_sources.py, "Vewin Kerngegevens drinkwater 2025"); the non-revenue water is provisional there.
+NL_MAINS_KM = 121_565
+NL_CONNECTIONS = 8_691_000
+NL_PRODUCTION_Mm3 = 1_160
+NL_NON_REVENUE_Mm3 = 75
+NL_MAINS_M_PER_CONNECTION = NL_MAINS_KM * 1000 / NL_CONNECTIONS   # 13.99 m, the national mean (comparison)
+NL_NON_REVENUE_SHARE = NL_NON_REVENUE_Mm3 / NL_PRODUCTION_Mm3     # 6.5 %, the national mean (comparison)
+
+# Vitens, 2024: the company whose tariffs PUBLISHED_WATER_TARIFF holds, so the model is calibrated with its own
+# network. Mains and connections: Vewin Kerngegevens 2025 (supply area table: 48 339 km, 2 787 thousand connections;
+# Vitens' annual report says 48 000 km and 2 786 thousand customers). Non-revenue water (NIRG): Vitens, Jaarverslag 2024,
+# 6.8 % of the water delivered to the network (25.0 of 368.4 Mm3). core/data_sources.py, "Vitens Jaarverslag 2024".
+VITENS_MAINS_KM = 48_339
+VITENS_CONNECTIONS = 2_787_000
+MAINS_M_PER_CONNECTION = VITENS_MAINS_KM * 1000 / VITENS_CONNECTIONS   # 17.35 m
+NON_REVENUE_SHARE = 0.068   # a m3 sold needs 1 / (1 - 0.068) m3 into the network
+
+# Published residential tariff of Vitens, incl. VAT, standard connection (<= 2.5 m3/h).
+# Source: Vitens consumer tariffs 2026 and 2027 (core/data_sources.py, "Published drinking water tariff 2026-2027").
+# bol_EUR_m3 is the Tap Water Tax (Belasting op Leidingwater), a tax and not a cost of the company; None = not yet known.
+VAT_RATE = 0.09
+PUBLISHED_WATER_TARIFF = {
+    2026: {'volumetric_EUR_m3': 1.34, 'capacity_EUR_yr': 56.68, 'bol_EUR_m3': 0.477, 'no_meter_EUR_yr': 204.16},
+    2027: {'volumetric_EUR_m3': 1.38, 'capacity_EUR_yr': 58.53, 'bol_EUR_m3': None, 'no_meter_EUR_yr': 210.81},
+}
+
+
+def published_tariff(year):
+    """The published tariff of `year`, or of the latest listed year before it; None before the first (2026)."""
+    years = [y for y in PUBLISHED_WATER_TARIFF if year is not None and y <= year]
+    return PUBLISHED_WATER_TARIFF[max(years)] if years else None
+
+
+def published_tariff_year(year):
+    """The listed tariff year nearest to `year` (the latest before it, else the earliest): the year to price from."""
+    if year is None:
+        return None
+    earlier = [y for y in PUBLISHED_WATER_TARIFF if y <= year]
+    return max(earlier) if earlier else min(PUBLISHED_WATER_TARIFF)
+
+
+def estimate_mains_km(connections, m_per_connection=MAINS_M_PER_CONNECTION):
+    """
+    Length of the distribution mains in km when no pipe geometry is stored: connections x metres of mains per
+    connection (Vitens' 17.4 m, the company of the tariffs; the national mean is 14.0 m). A placeholder for areas without PipeNetwork rows; a dense
+    city has less per connection and a rural area more. None without connections.
+
+    DAG edge: CityArea -> Network
+    """
+    if connections is None or connections < 0:
+        return None
+    return connections * m_per_connection / 1000
+
+
+def mains_km(stored_km, connections, new_km=0.0):
+    """
+    Mains length used by the cost model, km: the stored PipeNetwork length when there is one (> 0), else the
+    estimate from the connections, plus the km of new pipes planned (not yet in the database).
+    None when neither a stored length nor connections are known.
+
+    DAG edge: CityArea -> Network
+    """
+    base = stored_km if stored_km else estimate_mains_km(connections)
+    return None if base is None else base + (new_km or 0.0)
+
+
+def capacity_cost_per_km_EUR_yr(year):
+    """
+    Cost the fixed charge recovers per km of mains in a year, EUR/km/yr, excl. VAT: the capacity charge x the
+    connections / the mains of Vitens (2024). The ACM puts connection, sales and the capacity part of
+    distribution on the capacity tariff carrier, so this is the Vitens-average top-down cost of keeping a km of
+    network and its customers connected, not an engineering unit cost. None before the first published tariff.
+
+    DAG edge: Network -> OPEX
+    """
+    tariff = published_tariff(year)
+    if tariff is None:
+        return None
+    return tariff['capacity_EUR_yr'] / (1 + VAT_RATE) * VITENS_CONNECTIONS / VITENS_MAINS_KM
+
+
+def capacity_charge_EUR_yr(mains_km_value, connections, year):
+    """
+    Fixed charge per connection, EUR/yr excl. VAT, when the network is `mains_km_value` long and serves
+    `connections`: km x capacity_cost_per_km / connections. With the national mains per connection it equals
+    the published charge; new pipes without new connections raise it. None without a network, connections or tariff.
+
+    DAG edge: Network -> OPEX
+    """
+    per_km = capacity_cost_per_km_EUR_yr(year)
+    if per_km is None or mains_km_value is None or not connections or connections <= 0:
+        return None
+    return mains_km_value * per_km / connections
+
+
+def retail_tariff_breakdown(production_EUR_m3, consumption_m3_yr, year, reference_production_EUR_m3=None,
+                            capacity_EUR_yr=None):
+    """
+    Top-down retail bill of a connection in `year`, EUR/yr, split in the cost layers of the published tariff
+    (ACM two-step structure, core/data_sources.py). The published volumetric tariff (excl. VAT) is the target:
+    the model's well cost, grossed up for the non-revenue water (a m3 sold needs 1 / (1 - NRW) m3 produced), is
+    its production layer, and what is left is distribution, treatment-network, sales and financing cost that
+    varies with the volume. The capacity charge covers connection, sales and the capacity part of distribution.
+    VAT is on top of both; the Tap Water Tax (BoL) is a tax on the volume, with its rate unknown for 2027 (not
+    added then, `bol_known` False).
+
+    The distribution layer (`variable_other`) is a RESIDUAL calibrated to the published tariff, not a measured or
+    independently sourced cost: Vewin and the ACM publish no split per process. An independent check needs a
+    water company's cost price model (kostprijsmodel), which each company submits to the ACM.
+
+    Pass-through: with `reference_production_EUR_m3` (the well cost at which the published tariff holds, in the
+    prices of the tariff year) the residual is fixed at v - p'_ref, so the volumetric rate is p' + (v - p'_ref):
+    a well cost above (below) the reference raises (lowers) the bill by the grossed-up difference per m3, and the
+    bill equals the published tariff at the reference. Without it the bill is the published tariff whatever the
+    well cost (it only sets the split). `capacity_EUR_yr` (excl. VAT, e.g. capacity_charge_EUR_yr of the unit's
+    network) replaces the published fixed charge.
+
+    `production_EUR_m3` None (no well cost yet) leaves the production layer and the remainder undivided: the
+    whole volumetric tariff is returned as `variable_other`. A production cost above the published tariff
+    gives a remainder of 0 (the model then costs more than the company charges: check the inputs).
+    None without a published tariff or consumption.
+
+    DAG edges: OPEX -> Water_Tariff_Afford, Network -> OPEX
+    """
+    tariff = published_tariff(year)
+    if tariff is None or consumption_m3_yr is None or consumption_m3_yr < 0:
+        return None
+    volumetric = tariff['volumetric_EUR_m3'] / (1 + VAT_RATE)
+    production = None if production_EUR_m3 is None else production_EUR_m3 / (1 - NON_REVENUE_SHARE)
+    if production is not None and reference_production_EUR_m3 is not None:
+        other = max(volumetric - reference_production_EUR_m3 / (1 - NON_REVENUE_SHARE), 0.0)   # the residual, fixed
+        production_EUR = production * consumption_m3_yr
+    else:
+        other = volumetric if production is None else max(volumetric - production, 0.0)
+        production_EUR = 0.0 if production is None else min(production, volumetric) * consumption_m3_yr
+    variable_other_EUR = other * consumption_m3_yr
+    capacity_EUR = tariff['capacity_EUR_yr'] / (1 + VAT_RATE) if capacity_EUR_yr is None else capacity_EUR_yr
+    vat_EUR = VAT_RATE * (production_EUR + variable_other_EUR + capacity_EUR)
+    bol_known = tariff['bol_EUR_m3'] is not None
+    bol_EUR = tariff['bol_EUR_m3'] * consumption_m3_yr if bol_known else 0.0
+    total = production_EUR + variable_other_EUR + capacity_EUR + vat_EUR + bol_EUR
+    return {
+        'year': year, 'consumption_m3_yr': consumption_m3_yr,
+        'production_EUR_yr': production_EUR, 'variable_other_EUR_yr': variable_other_EUR,
+        'capacity_EUR_yr': capacity_EUR, 'vat_EUR_yr': vat_EUR, 'bol_EUR_yr': bol_EUR, 'bol_known': bol_known,
+        'total_EUR_yr': total,
+        'effective_EUR_m3': total / consumption_m3_yr if consumption_m3_yr else None,
+    }
+
+
 def well_cost_EUR_m3(labor, energy, chemicals, tax, co2, drought_damage, capex):
     """
     Full cost of a m3 from a well, EUR/m3: labor + energy + chemicals + tax

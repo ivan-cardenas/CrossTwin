@@ -311,6 +311,29 @@ $P_{y_0}$: a tariff price of its observed year $y_0$ (energy: the nearest CBS 85
 
 \textbf{DAG edges:} \dagedge{Energy\_Cost $\rightarrow$ Income\_Expenses}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ Income\_Expenses} --- \statuspartial{} (dashboard only)
 
+\subsection{Retail tariff, top-down --- \code{retail\_tariff\_breakdown()}, \code{capacity\_charge\_EUR\_yr()}, \code{mains\_km()}}
+\textbf{Location:} \code{watersupply/calculations/chain.py}; used by the Population panel through \code{mainMap/views\_population.py::\_retail\_water} (dashboard only, nothing is stored).
+
+The well cost (\code{well\_cost\_EUR\_m3}) is only the production layer of a retail tariff. The published Vitens tariff (2026: EUR 1.34/m$^3$ and EUR 56.68/yr, incl.\ 9\,\% VAT) also pays for distribution, connection, sales and financing. Following the ACM structure (Drinkwaterbesluit art.\ 10(3): operating costs, depreciation, capital costs and taxes over five processes, then over the variable and the capacity carrier), the bill of a connection using $Q$ m$^3$/yr is
+\begin{align}
+  p' &= \frac{p}{1-\nu}, \qquad v = \frac{t_v}{1+\theta}, \qquad r = \max(v-p'_{\text{ref}},\,0)\\
+  B &= \underbrace{p' Q}_{\text{production}} + \underbrace{r Q}_{\text{distribution and other, variable}} + \underbrace{c}_{\text{capacity}} + \underbrace{\theta\,(\cdot)}_{\text{VAT}} + \underbrace{\beta Q}_{\text{BoL}}
+\end{align}
+$p$: well cost of the year, EUR/m$^3$ (\code{extraction.tariff\_EUR\_m3}); $p'_{\text{ref}}$: the baseline well cost of the tariff year in the same units (the point at which the published tariff holds; $p_{\text{ref}}=p$ there); $c$: the fixed charge, the published $t_c/(1+\theta)$ or, with the unit's network, $c = kL/N$ below; $\nu = 6.8\,\%$: non-revenue share (NIRG) of the water put into the network (Vitens, annual report 2024; national mean 6.5\,\%, Vewin), so a m$^3$ sold needs $1/(1-\nu)$ m$^3$ produced; $t_v$, $t_c$: published volumetric (EUR/m$^3$) and capacity (EUR/yr) tariffs; $\theta = 9\,\%$ VAT; $\beta$: Tap Water Tax (BoL, EUR 0.477/m$^3$ in 2026; not yet known for 2027, then not added). Tap Water Tax is a tax, not a cost of the company. At $p=p_{\text{ref}}$, the national mains density and $Q=96$ m$^3$ the water bill equals $1.34\cdot 96 + 56.68 = 185.3$ EUR and with BoL 231.1 EUR/yr by construction (the calibration).
+
+\textbf{Distribution is a residual.} The distribution layer $r = v - p'_{\text{ref}}$ is calibrated to the published tariff, not measured: Vewin and the ACM publish no cost split per process. An independent check needs a water company's cost price model (\emph{kostprijsmodel}), which each company submits to the ACM.
+
+\textbf{What moves the bill.} The residual and the tariff year's published rates are fixed; the rest passes through: (i) the well cost, since the production layer is $p'Q$, so a drought, energy-price or CO$_2$ scenario that raises $p$ by $\Delta$ raises the bill by $\Delta/(1-\nu)\,Q\,(1+\theta)$; (ii) the volume $Q$ (variable layers and BoL scale with it, the fixed charge does not); (iii) the network, through $c$ (below); (iv) the year: the nearest listed tariff year is used (2026 for earlier years, 2027 after) and the amounts are inflated with the CPI to the requested year, the well cost of the year being taken back to the tariff year's prices first. Without a baseline well cost the production layer only divides the bill and well costs do not change it (the panel says so).
+
+\paragraph{Mains length and the capacity charge.} With no stored \code{PipeNetwork}, $L = N\,\ell$ with $\ell = 48\,339\,\text{km} / 2\,787\,000 = 17.3$ m of mains per connection $N$ (Vitens area, Vewin 2024; national mean 14.0 m); with stored pipes $L$ is their length, plus the planned new pipes $L_{\text{new}}$ (\code{mains\_km}). The fixed charge recovers
+\begin{equation}
+  k = \frac{t_c}{1+\theta}\,\frac{N_{V}}{L_{V}} \;\approx\; 2\,998\ \text{EUR/km/yr (2026)},\qquad
+  c = \frac{k\,L}{N}\ \text{EUR/yr per connection (excl.\ VAT)}
+\end{equation}
+At the Vitens density $c$ equals the published charge; new pipes without new connections raise it. In the Population panel $L$ is the \code{PipeNetwork} length inside the unit (\code{leakage.mains\_km\_within}) when stored, else $N\ell$, and $N$ the households of the unit. $N_V$, $L_V$: connections and mains of Vitens, the company of the tariffs; $k$ is a company average, not an engineering unit cost. Context (Vitens 2024): EUR 136 M of the EUR 286 M net investments went to mains and service connections (48\,\%); depreciation lives 50 years (mains) and 33\,1/3 years (service connections).
+
+\textbf{DAG edges:} \dagedge{OPEX $\rightarrow$ Water\_Tariff\_Afford}, \dagedge{Network $\rightarrow$ OPEX}, \dagedge{CityArea $\rightarrow$ Network} --- \statuspartial{} (dashboard-ready functions, not yet used by the Population panel)
+
 \subsection{Demographic profile --- \code{profile()}, \code{dependency\_ratios()}}
 \textbf{Location:} \code{administrative/calculations/demographics.py}
 

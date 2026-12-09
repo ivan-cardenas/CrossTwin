@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1796814377.45462 "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" "functions_and_equations.pdf" "functions_and_equations" 1796814394.07949 2
+["pdflatex"] 1796825789.46254 "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" "functions_and_equations.pdf" "functions_and_equations" 1796825794.76656 2
   "C:/Program Files/MiKTeX/fonts/enc/dvips/cm-super/cm-super-ts1.enc" 1001775420 2900 1537cc8184ad1792082cd229ecc269f4 ""
   "C:/Program Files/MiKTeX/fonts/tfm/jknappen/ec/tcrm1095.tfm" 993062508 1460 8005ce585ff351dff78998923504da5e ""
   "C:/Program Files/MiKTeX/fonts/tfm/public/amsfonts/cmextra/cmex7.tfm" 1233951848 1004 54797486969f23fa377b128694d548df ""
@@ -114,11 +114,11 @@
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/translations/dicts/translations-basic-dictionary-english.trsl" 1644048522 5588 0c1628daf15f4411ff1f463114c634a3 ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/translations/translations.sty" 1644048522 44247 2188b95d0ee74e31eca4d316263c58a7 ""
   "C:/Users/icard/AppData/Roaming/MiKTeX/tex/latex/xltabular/xltabular.sty" 1604485412 3623 13474540f7d9568bf6269d154cad18d4 ""
-  "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" 1796814359 178784 9d53c8e01fd5240d14ab9a625baee0f8 ""
-  "functions_and_equations.aux" 1796814391 24452 4890a0b8df9b51c21e41a59224f60e5d "pdflatex"
-  "functions_and_equations.out" 1796814391 34024 3dde68bdfc9c5cc6405e25ad39ef9e27 "pdflatex"
-  "functions_and_equations.tex" 1796814359 178784 9d53c8e01fd5240d14ab9a625baee0f8 ""
-  "functions_and_equations.toc" 1796814391 14309 12a904125bb40f41fdeaddb5c4344732 "pdflatex"
+  "c:/PERSONAL/Github/CrossTwin/docs/functions_and_equations.tex" 1796825773 184514 97f5d344ac335d22f3e6ded770233ef0 ""
+  "functions_and_equations.aux" 1796825793 25162 a19ac884e03cdf0fc5b5ad9ea23ef14c "pdflatex"
+  "functions_and_equations.out" 1796825793 35051 456cac510aa76f1c60ea2a6d7a16df32 "pdflatex"
+  "functions_and_equations.tex" 1796825773 184514 97f5d344ac335d22f3e6ded770233ef0 ""
+  "functions_and_equations.toc" 1796825793 14850 0bd011fc7e72cb38ad605798aaa8ee0b "pdflatex"
   (generated)
   "functions_and_equations.aux"
   "functions_and_equations.log"

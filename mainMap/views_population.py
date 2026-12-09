@@ -33,11 +33,17 @@ def _cpi():
 
 
 def _water_inputs(unit, neighborhood_ids, year, consumption_override=None):
-    """(L per person per day, EUR/m3, consumption year) of the unit: ConsumptionCapita of its city, and the mean
+    """(L per person per day, EUR/m3, consumption year) of the unit: see _water_inputs_source."""
+    return _water_inputs_source(unit, neighborhood_ids, year, consumption_override)[:3]
+
+
+def _water_inputs_source(unit, neighborhood_ids, year, consumption_override=None):
+    """(L per person per day, EUR/m3, consumption year, tariff source) of the unit: ConsumptionCapita of its city, and the mean
     MeteredResidential tariff of its neighborhoods weighted by functional meters, inflated with the CPI from its
     tariffYear to `year` (Energy.calculations.prices); without one, the cost of a m3 from the wells
     (watersupply.calculations.extraction.tariff_EUR_m3: labor, energy, chemicals, tax, CO2, drought damage and
-    CAPEX); None for what is missing.
+    CAPEX); None for what is missing. The source is 'metered', 'wells' (a production cost, not a bill: see
+    _retail_water) or None.
 
     DAG edge: OPEX -> Water_Tariff_Afford (the well-cost fallback)"""
     from Energy.calculations import prices
@@ -62,7 +68,69 @@ def _water_inputs(unit, neighborhood_ids, year, consumption_override=None):
     # the water panel's consumption slider (core/whatif_state.py) replaces the stored consumption
     return (consumption_override or (consumption.consumption_capita_L_d if consumption else None),
             metered if metered is not None else wells,
-            consumption.year if consumption else None)
+            consumption.year if consumption else None,
+            'metered' if metered is not None else ('wells' if wells is not None else None))
+
+
+def _network_inputs(unit, neighborhood_weights, year):
+    """(mains km, connections, source) of the unit for the fixed charge: the stored PipeNetwork length inside the unit
+    (watersupply.calculations.leakage.mains_km_within) when there is one, else the estimate from the connections
+    (chain.mains_km); the connections are the households of its neighborhoods. (None, None, None) without them.
+
+    DAG edge: Network -> OPEX
+    """
+    from watersupply.calculations import chain, leakage
+
+    connections = sum(h or 0 for h in neighborhood_weights.values())
+    if not connections:
+        return None, None, None
+    try:
+        stored = leakage.mains_km_within(unit.geom) if getattr(unit, 'geom', None) else 0.0
+    except Exception:
+        logger.exception("Population panel: mains length failed")
+        stored = 0.0
+    return chain.mains_km(stored, connections), connections, 'stored' if stored else 'estimated'
+
+
+def _retail_water(well_cost, m3, year, cpi, reference_cost=None, mains_km=None, connections=None):
+    """
+    The yearly water bill of a household from the cost of a m3 from the wells: the published Vitens tariff of the
+    nearest listed year, split in the cost layers (chain.retail_tariff_breakdown, distribution a residual calibrated
+    to the published tariff), the well cost taken to that year's prices and every amount back to `year` with the CPI.
+    `reference_cost` (the baseline well cost of the tariff year) lets a change in the well cost reach the bill (chain.
+    retail_tariff_breakdown); `mains_km` and `connections` set the fixed charge by the network length per connection
+    (chain.capacity_charge_EUR_yr). None without a published tariff, a well cost or a volume.
+
+    DAG edge: OPEX -> Water_Tariff_Afford
+    """
+    from Energy.calculations import prices
+    from watersupply.calculations import chain
+
+    if well_cost is None or m3 is None:
+        return None
+    tariff_year = chain.published_tariff_year(year)
+    capacity = chain.capacity_charge_EUR_yr(mains_km, connections, tariff_year)
+    bill = chain.retail_tariff_breakdown(prices.project_value(well_cost, year, tariff_year, cpi), m3, tariff_year,
+                                         reference_cost, capacity)
+    if bill is None:
+        return None
+    out = {k: prices.project_value(v, tariff_year, year, cpi) if k.endswith('_EUR_yr') else v for k, v in bill.items()}
+    out['effective_EUR_m3'] = out['total_EUR_yr'] / m3 if m3 else None
+    out['tariff_year'] = tariff_year
+    out['projected'] = tariff_year != year
+    out['passes_through'] = reference_cost is not None
+    out['mains_km'] = round(mains_km, 1) if mains_km is not None else None
+    out['connections'] = connections
+    return out
+
+
+def _well_reference(year):
+    """The baseline cost of a m3 from the wells in the tariff year of `year` (extraction.tariff_EUR_m3): the point at which
+    the published tariff holds. None while the wells have no complete costs."""
+    from watersupply.calculations import chain
+    from watersupply.calculations.extraction import tariff_EUR_m3
+
+    return tariff_EUR_m3(chain.published_tariff_year(year))
 
 
 def _housing_costs(neighborhood_ids, weights, year, mortgage_rate=None, unit=None):
@@ -167,7 +235,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consump
     except Exception:
         logger.exception("Population panel: income histories failed")
         histories = {}
-    consumption_L_d, water_tariff, water_year = _water_inputs(unit, list(hoods), year, consumption_override)
+    consumption_L_d, water_tariff, water_year, water_source = _water_inputs_source(unit, list(hoods), year, consumption_override)
     tariff_history = [tariff_dict(t) for t in EnergyTariff.objects.order_by('year')]
     housing = _housing_costs(list(hoods), hoods, year, mortgage_rate, unit)
     return {
@@ -188,6 +256,10 @@ def _get_adminUnit_data(level, location, year, pop_scenario, pop_growth, consump
         'tenure_request': tenure,
         'tenure_factors': _tenure_factors(unit, year, housing),
         'water_tariff': water_tariff,
+        'water_source': water_source,
+        'cpi': _cpi(),
+        'water_network': _network_inputs(unit, hoods, year) if water_source == 'wells' else (None, None, None),
+        'water_reference': _well_reference(year) if water_source == 'wells' else None,
     }
 
 
@@ -251,6 +323,14 @@ def _build_indicators(data, year, energy_price_pct=0.0):
 
     water = water_chain.household_water_cost(data.get('consumption_L_d'), size, data.get('water_tariff'))
     water_m3, water_cost = water if water else (None, None)
+    # a tariff from the wells is only the production cost: the household pays the whole retail bill
+    km, connections, mains_source = data.get('water_network') or (None, None, None)
+    retail = (_retail_water(data.get('water_tariff'), water_m3, year, data.get('cpi') or {}, data.get('water_reference'), km, connections)
+              if data.get('water_source') == 'wells' else None)
+    if retail:
+        retail['mains_source'] = mains_source
+    if retail:
+        water_cost = retail['total_EUR_yr']
 
     energy_total = energy['total'] if energy else None
     total = (energy_total or 0) + (water_cost or 0) if (energy_total is not None or water_cost is not None) else None
@@ -303,6 +383,7 @@ def _build_indicators(data, year, energy_price_pct=0.0):
         'water_m3': round(water_m3, 1) if water_m3 is not None else None,
         'water_cost': round(water_cost) if water_cost is not None else None,
         'water_tariff': data.get('water_tariff'),
+        'water_retail': {k: (round(v) if k.endswith('_EUR_yr') else v) for k, v in retail.items()} if retail else None,
         'consumption_L_d': data.get('consumption_L_d'),
         'consumption_year': data.get('consumption_year'),
         'consumption_whatif': data.get('consumption_whatif', False),
