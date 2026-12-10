@@ -216,7 +216,7 @@ def calculate_supply_security(adminBund, year=None):
 # ── Energy & Emissions ───────────────────────────────────────────────
 
 def calculate_energy_consumption(adminBund, volumes=None):
-    """Total energy consumption from pumping in kWh/day; `volumes` ({well pk: Mm3/yr}) is the dashboard
+    """Energy consumption of the extraction pumps in kWh/day; `volumes` ({well pk: Mm3/yr}) is the dashboard
     what-if: those wells pump the hours their volume needs.
 
     DAG edges:  Total_Extraction   → Energy_Consumption
@@ -241,13 +241,7 @@ def calculate_energy_consumption(adminBund, volumes=None):
             )
         )['total'] or 0
 
-    # Add water treatment energy if available
-    wt_energy = (
-        WaterTreatment.objects
-        .aggregate(total=Sum('EnergyConsumption_MW_day'))['total'] or 0
-    ) * 1000  # MW → kWh (×1000 since MW⋅day needs ×24×1000, but field is MW/day)
-
-    return total_kwh_day + wt_energy
+    return total_kwh_day
 
 
 def calculate_co2_emission(adminBund, volumes=None):

@@ -222,6 +222,7 @@ Dutch national institute for public health and the environment. Open WFS data, n
 
 | Key | Reference | Used by |
 |---|---|---|
+| Rent follows the dwelling's value (assumption) | Besluit huurprijzen woonruimte / Woningwaarderingsstelsel (WWS) 2024: the WOZ value counts for at most about a third of the rent points of a regulated dwelling. Used as the elasticity 0.33 of a corporation rent to the dwelling's modelled price (private rents 1.0). An ASSUMPTION, not a measured value-to-rent link: points turn into rent in steps and rents are capped; report results with other values. | housing/calculations/chain.py::WWS_WOZ_SHARE, RENT_VALUE_ELASTICITY (tenure draw, Rentals.save()) |
 | Energy poverty threshold | Boardman, B. (1991), Fuel Poverty: From Cold Homes to Affordable Warmth, London: Belhaven Press: a household spending 10 % or more of its income on energy is in fuel poverty. | Energy/calculations/chain.py::ENERGY_POVERTY_QUOTE_PCT (Population panel) |
 | Dependency ratio | United Nations / Eurostat definition: residents aged 0-14 and 65+ per 100 residents aged 15-64. | administrative/calculations/demographics.py::dependency_ratios (Population panel) |
 | Walk Score methodology | Walk Score (2011), Walk Score Methodology: a walkability score from the distance to amenity categories, full value close by and a smooth decay to a cut-off, with diminishing weight on further amenities of one category. | builtup/calculations/chain.py::distance_decay, accessibility_score (builtup.Accessibility) |

@@ -1598,6 +1598,54 @@ def area_scaled_rent(mean_rent, area_sqm, mean_area_sqm):
     return mean_rent * area_sqm / mean_area_sqm
 
 
+# ASSUMPTION, not a measured value-to-rent link: the WOZ component of the regulated (WWS) rent points is capped at about
+# a third of the total (Besluit huurprijzen woonruimte, WWS 2024). That caps a share of points; points also turn into rent
+# in steps and rents are capped above a set level. 0.33 is therefore used as a damped elasticity of a corporation rent to
+# the dwelling's value, a private (free-sector) rent follows it proportionally (1.0). Report results with other values
+# (housing/tests/test_market_rent.py::RentValueTests checks the sensitivity); replace it by a measured link when found.
+WWS_WOZ_SHARE = 0.33
+RENT_VALUE_ELASTICITY = {PRIVATE: 1.0, CORPORATION: WWS_WOZ_SHARE}
+RENT_VALUE_ELASTICITY_DEFAULT = 1.0   # all-tenant rent (landlord type unknown)
+
+
+def rent_elasticity(landlord):
+    """Elasticity of the rent to the dwelling's value for a landlord type (WWS-damped for corporations)."""
+    return RENT_VALUE_ELASTICITY.get(landlord, RENT_VALUE_ELASTICITY_DEFAULT)
+
+
+def value_factor(modelled_price, reference_price, elasticity=1.0):
+    """
+    Factor on a rent for the dwelling's value: (its modelled price per m2 / the reference price)^elasticity, 1.0
+    where either price is missing (relative_rent_factor).
+    """
+    return relative_rent_factor(modelled_price, reference_price) ** elasticity
+
+
+def dwelling_rent(basis_per_sqm, factor, area_sqm):
+    """
+    Monthly rent of a dwelling, EUR: basis per m2 x value factor x area; None without a positive basis and area.
+
+        rent = b x (p / p_ref)^e x A
+
+    DAG edge: Property -> Rent
+    """
+    if not basis_per_sqm or basis_per_sqm <= 0:
+        return None
+    return market_rent(basis_per_sqm * factor, area_sqm)
+
+
+def group_rent_basis(mean_rent, factors_areas):
+    """
+    Rent per m2 that keeps the mean rent of a group of dwellings at `mean_rent` (the CBS figure) once each pays
+    basis x factor x area: mean_rent / mean(factor x area) over the (factor, area) pairs with an area. None without
+    a mean rent or any area. Generalises area_scaled_rent (factor 1 everywhere).
+    """
+    weights = [f * a for f, a in factors_areas if a and a > 0 and f and f > 0]
+    if not mean_rent or not weights:
+        return None
+    return mean_rent / (sum(weights) / len(weights))
+
+
 def rent_terms(monthly_rent, price):
     """(annual rent, price-to-rent ratio) of a rental; the ratio is 0 without a price or rent."""
     annual = monthly_rent * 12

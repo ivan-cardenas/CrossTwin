@@ -206,7 +206,7 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 
 - [ ] Add "Various Forest Assets Pack" (https://skfb.ly/pCEzX) by Dari is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). to reference in the map for 3D model
 
-## Missing edges (22 gaps)
+## Missing edges (21 gaps)
 
 These come from core/dag_status.py, grouped by the sector of the edge's target.
 
@@ -238,9 +238,6 @@ Heat (2)
 Nature (2)
 - UTCI -> NBS
 - PET -> NBS
-
-Energy (1)
-- Energy_Cost -> Energy_Consumption
 
 ### Partial edges (15)
 

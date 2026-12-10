@@ -15,7 +15,7 @@ Dependency chain implemented here (source -> dependent):
     and the population of every city sharing a watershed (it sets each city's
     share of the watershed's extraction) -> SupplySecurity
     WaterTreatment, MeteredResidential, PipeNetwork -> OPEX
-    ElectricityCost (Energy) -> TotalWaterProduction, OPEX of that year
+    EnergyTariff (Energy) -> pump energy_EUR_m3 of the wells, TotalWaterProduction, OPEX of the years it prices
     Property.residents (housing: residents_changed), Property saved/deleted,
     PipeNetwork, the latest CoverageWaterSupply.buffer_m
         -> UsersLocation (users = residents, population served = residents
@@ -51,7 +51,7 @@ from administrative.models import City, PopulationProjection
 from administrative.calculations.population import DEFAULT_SCENARIO
 from administrative.signals import city_population_changed
 from builtup.models import Property
-from Energy.models import ElectricityCost
+from Energy.models import EnergyTariff
 from builtup.signals import residents_changed
 from physicalEnv.calculations.landcover import landcover_created
 from physicalEnv.signals import urban_area_changed
@@ -227,12 +227,13 @@ def deferred_water_refresh():
     _deferred.users = set()
     _deferred.coverage = set()
     _deferred.allocation = set()
+    _deferred.tariff = set()
 
     def take():
         queued = (_deferred.pending, _deferred.security, _deferred.freshwater,
-                  _deferred.users, _deferred.coverage, _deferred.allocation)
+                  _deferred.users, _deferred.coverage, _deferred.allocation, _deferred.tariff)
         _deferred.pending = _deferred.security = _deferred.freshwater = None
-        _deferred.users = _deferred.coverage = _deferred.allocation = None
+        _deferred.users = _deferred.coverage = _deferred.allocation = _deferred.tariff = None
         return queued
 
     # The LeakageIndex refreshes requested by the block and by the flush below
@@ -253,7 +254,9 @@ def deferred_water_refresh():
 
 
 def _flush_water_refresh(city_ids, security_city_ids=(), freshwater_ids=(),
-                         users_neighborhood_ids=(), coverage_city_ids=(), allocation=()):
+                         users_neighborhood_ids=(), coverage_city_ids=(), allocation=(), tariff=()):
+    if tariff:   # a tariff import saves one row per year: refresh the prices once
+        _refresh_electricity_prices(tariff)
     if users_neighborhood_ids or coverage_city_ids:
         _refresh_users(users_neighborhood_ids, coverage_city_ids)
     security_city_ids = set(security_city_ids)
@@ -438,20 +441,51 @@ def treatment_changed(sender, instance, raw=False, **kwargs):
         _resave(OPEX.objects.filter(year=instance.year))
 
 
-@receiver(post_save, sender=ElectricityCost, dispatch_uid="water_electricity_saved")
-@receiver(post_delete, sender=ElectricityCost, dispatch_uid="water_electricity_deleted")
-def electricity_changed(sender, instance, raw=False, **kwargs):
+def _refresh_electricity_prices(tariff_years):
     """
-    The electricity price of a year prices the pump energy of that year's
-    production and OPEX records.
+    Re-derive what the electricity price of the given tariff years prices: each well's energy_EUR_m3 (update(), no
+    post_save, so one query per well instead of the whole well cascade) and the production and OPEX records of the
+    years the tariffs price (their own year, and every year without a tariff row, which is priced from the
+    nearest one). Queued while deferred_water_refresh() is active.
 
-    DAG edges: Energy_Cost -> Total_Water_Prod
+    DAG edges: Energy_Cost -> Energy_Consumption (well energy_EUR_m3),
+               Energy_Cost -> Total_Water_Prod,
                Energy_Consumption -> OPEX (the price turns the kWh into EUR)
+    """
+    pending = getattr(_deferred, "tariff", None)
+    if pending is not None:
+        pending.update(tariff_years)
+        return
+    from core.cache import bump_layer_version
+
+    changed = False
+    for well in ExtractionWater.objects.filter(pumpEnergyRate_kWh_h__isnull=False):
+        before = (well.energy_EUR_m3, well.opex_EUR_m3)
+        well.derive_energy_cost()
+        if (well.energy_EUR_m3, well.opex_EUR_m3) != before:
+            ExtractionWater.objects.filter(pk=well.pk).update(
+                energy_EUR_m3=well.energy_EUR_m3, opex_EUR_m3=well.opex_EUR_m3)
+            changed = True
+    if changed:
+        bump_layer_version(ExtractionWater)
+    own = set(EnergyTariff.objects.values_list('year', flat=True))
+    for model in (TotalWaterProduction, OPEX):
+        rows = model.objects.filter(year__in=set(tariff_years)) | model.objects.exclude(year__in=own)
+        _resave(rows.distinct())
+
+
+@receiver(post_save, sender=EnergyTariff, dispatch_uid="water_tariff_saved")
+@receiver(post_delete, sender=EnergyTariff, dispatch_uid="water_tariff_deleted")
+def tariff_changed(sender, instance, raw=False, **kwargs):
+    """
+    The consumer electricity tariff of a year prices the pumps and the treatment plants of that year.
+
+    DAG edges: Energy_Cost -> Energy_Consumption, Energy_Cost -> Total_Water_Prod,
+               Energy_Consumption -> OPEX
     """
     if raw:
         return
-    _resave(TotalWaterProduction.objects.filter(year=instance.year))
-    _resave(OPEX.objects.filter(year=instance.year))
+    _refresh_electricity_prices({instance.year})
 
 
 # ── network -> coverage, OPEX ────────────────────────────────────────

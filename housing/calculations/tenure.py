@@ -122,7 +122,6 @@ def assign_tenure(city_id=None, seed=chain.TENURE_SEED):
     cities = {c for _, c in (d for ds in areas.values() for d in ds) if c}
     rents = latest_rents(cities)
     market = latest_market_rents(cities)
-    mean_prices = city_mean_prices(market)
     row_city = {}
     now = timezone.now()
     new, owner, no_rent, considered = [], 0, 0, no_share
@@ -163,34 +162,41 @@ def assign_tenure(city_id=None, seed=chain.TENURE_SEED):
             prices[pk] = sale or listing
             areas_sqm[pk] = living or gross
             modelled[pk] = model_price
-    priced = 0
+    # Every rent is basis per m2 x value factor x area (chain.dwelling_rent), the factor being the dwelling's modelled price
+    # over the city's mean, to the landlord type's elasticity. A private rental with a Pararius quote has that quote as its
+    # basis; for the others the basis is set so that the mean rent of the city and landlord type stays the CBS figure.
+    mean_prices = city_mean_prices(cities)
+    priced, scaled = 0, 0
+    groups = defaultdict(list)   # (city, landlord) -> [(row, value factor, area)] of the rents priced from the CBS mean
     for r in new:
-        # a private rental in a city with a Pararius asking rent per m2 pays that rent for its own area
-        quote = market.get(row_city[r.property_id]) if r.landlord == chain.PRIVATE else None
         city = row_city[r.property_id]
-        relative = chain.relative_rent_factor(modelled.get(r.property_id), mean_prices.get(city))
-        rent = chain.market_rent(quote.rent_EUR_per_sqm * relative, areas_sqm.get(r.property_id)) if quote else None
+        area = areas_sqm.get(r.property_id)
+        eps = chain.rent_elasticity(r.landlord)
+        r.referencePrice_EUR_per_sqm = mean_prices.get(city)
+        r.valueElasticity = eps
+        factor = chain.value_factor(modelled.get(r.property_id), r.referencePrice_EUR_per_sqm, eps)
+        quote = market.get(city) if r.landlord == chain.PRIVATE else None
+        rent = chain.dwelling_rent(quote.rent_EUR_per_sqm, factor, area) if quote else None
         if rent:
+            r.rentBasis_EUR_per_sqm = quote.rent_EUR_per_sqm
             r.monthlyRent = rent
             r.method = (f"{r.method.split('; rent ')[0]}; private rent {quote.source} Q{quote.quarter} {quote.year}"
-                        f" x {relative:.2f} (modelled price relative to the city) x area; seed {seed}; {chain.TENURE_METHOD}")[:255]
+                        f" x {factor:.2f} (modelled price relative to the city) x area; seed {seed}; {chain.TENURE_METHOD}")[:255]
             priced += 1
-
-    # the CBS rents are means per household: scale them by area within each city and landlord type, relative to the mean
-    # area of those rentals (the group's mean rent stays the CBS figure); rents priced per m2 above already follow the area
-    groups = defaultdict(list)
+        else:
+            groups[(city, r.landlord)].append((r, factor, area))
+    for members in groups.values():
+        # every row of the group still holds the CBS mean rent of its landlord type; a row without an area keeps it
+        basis = chain.group_rent_basis(members[0][0].monthlyRent, [(f, a) for _, f, a in members])
+        for r, factor, area in members:
+            rent = chain.dwelling_rent(basis, factor, area)
+            if rent:
+                r.rentBasis_EUR_per_sqm = basis
+                r.monthlyRent = rent
+                r.method = r.method.replace(
+                    "; seed ", f"; x (modelled price / city mean)^{r.valueElasticity:.2f} x area / mean area of the city's rentals; seed ", 1)[:255]
+                scaled += 1
     for r in new:
-        if "Pararius" not in r.method and areas_sqm.get(r.property_id):
-            groups[(row_city[r.property_id], r.landlord)].append(areas_sqm[r.property_id])
-    mean_area = {key: sum(values) / len(values) for key, values in groups.items()}
-    scaled = 0
-    for r in new:
-        area = areas_sqm.get(r.property_id)
-        key = (row_city[r.property_id], r.landlord)
-        if "Pararius" not in r.method and area and key in mean_area:
-            r.monthlyRent = chain.area_scaled_rent(r.monthlyRent, area, mean_area[key])
-            r.method = r.method.replace("; seed ", "; x area / mean area of the city's rentals; seed ", 1)[:255]
-            scaled += 1
         r.annualRent, r.priceToRentRatio = chain.rent_terms(r.monthlyRent, prices.get(r.property_id))
 
     pks = [pk for ds in areas.values() for pk, _ in ds]

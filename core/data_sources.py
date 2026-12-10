@@ -95,6 +95,11 @@ OTHER_SOURCES = [
 
 # Regulations, standards and literature cited by checks and equations: (key, citation, used by)
 REFERENCES = [
+    ("Rent follows the dwelling's value (assumption)", "Besluit huurprijzen woonruimte / Woningwaarderingsstelsel (WWS) 2024: the WOZ value "
+     "counts for at most about a third of the rent points of a regulated dwelling. Used as the elasticity 0.33 of a corporation rent to the "
+     "dwelling's modelled price (private rents 1.0). An ASSUMPTION, not a measured value-to-rent link: points turn into rent in steps and "
+     "rents are capped; report results with other values.",
+     "housing/calculations/chain.py::WWS_WOZ_SHARE, RENT_VALUE_ELASTICITY (tenure draw, Rentals.save())"),
     ("Energy poverty threshold", "Boardman, B. (1991), Fuel Poverty: From Cold Homes to Affordable Warmth, London: "
      "Belhaven Press: a household spending 10 % or more of its income on energy is in fuel poverty.",
      "Energy/calculations/chain.py::ENERGY_POVERTY_QUOTE_PCT (Population panel)"),

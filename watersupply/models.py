@@ -9,8 +9,8 @@ from django.conf import settings
 
 COORDINATE_SYSTEM = settings.COORDINATE_SYSTEM
 
-# EUR/kWh used when no ElectricityCost record exists for a province (or nationally)
-# in the year: an assumed Dutch non-household price, not a measured value.
+# EUR/kWh used when no Energy.EnergyTariff exists: an assumed Dutch non-household
+# price, not a measured value.
 DEFAULT_ELECTRICITY_EUR_KWH = 0.15
 
 class WMSLayer(models.Model):
@@ -665,6 +665,29 @@ class ExtractionWater(models.Model):
         return effective_operation_hours(
             self.demand_extraction_Mm3_yr, self.pumpflow_m3_s, self.OperationTime_h_day)
 
+    def derive_energy_cost(self):
+        """
+        energy_EUR_m3 from the pump: rate x hours x the electricity price of `costYear` (Energy.EnergyTariff) /
+        the well's daily volume. Without pump data, a volume or a tariff the stored value stays (it is never
+        zeroed). opex_EUR_m3 moves with it, so its non-energy part (labor, chemicals, tax) does not change.
+
+        DAG edge: Energy_Cost -> Energy_Consumption
+        """
+        from Energy.models import EnergyTariff
+
+        from .calculations import chain, extraction
+
+        if self.pumpEnergyRate_kWh_h is None:
+            return
+        price = EnergyTariff.electricity_price(self.costYear)
+        energy = chain.pump_energy_EUR_m3(
+            self.pumpEnergyRate_kWh_h, self.effective_hours(), extraction.well_volume_m3_d(self), price)
+        if energy is None:
+            return
+        if self.opex_EUR_m3 is not None and self.energy_EUR_m3 is not None:
+            self.opex_EUR_m3 += energy - self.energy_EUR_m3
+        self.energy_EUR_m3 = energy
+
     def derive_emissions(self):
         """Pump emissions (kg CO2) from the energy rate x emission factor x the pumping hours."""
         hours = self.effective_hours()
@@ -687,7 +710,8 @@ class ExtractionWater(models.Model):
                        set after the save by signals._refresh_extraction_allocation,
                        limited by permit_Mm3_yr and the pump capacity)
                    Total_Extraction -> Energy_Consumption / CO2_Emission
-        Derived here: source (from location, only if not given), pump emissions,
+                   Energy_Cost -> Energy_Consumption (energy_EUR_m3 priced with Energy.EnergyTariff)
+        Derived here: energy_EUR_m3 (derive_energy_cost), source (from location, only if not given), pump emissions,
         OPEX per m3, CO2 cost per m3 and drought damage per m3. OPEX and the two
         environmental costs are only calculated when not supplied explicitly.
         """
@@ -711,6 +735,8 @@ class ExtractionWater(models.Model):
 
         # Emissions (kg CO2) from pump energy rate x emission factor x pumping hours
         self.derive_emissions()
+
+        self.derive_energy_cost()
 
         # OPEX per m3 = labor + energy + chemicals + tax (missing parts count as 0,
         # but leave it unset if none of them is known)
@@ -761,7 +787,6 @@ class WaterTreatment(models.Model):
     treatment_efficiency = models.FloatField(help_text="Treatment efficiency in percent")
     samplesWaterQuality_OK = models.IntegerField(help_text="Number of samples with OK water quality")
     samplesWaterQualityTaken = models.IntegerField(help_text="Total number of samples taken")
-    EnergyConsumption_MW_day = models.FloatField(help_text="Energy consumption in megawatt-hours per day")
     acceptanceRate = models.FloatField(help_text="User Acceptance rate in percent")
     geom = models.MultiPointField(srid=COORDINATE_SYSTEM)
     last_updated = models.DateTimeField(default=timezone.now)
@@ -1150,15 +1175,15 @@ class OPEX(models.Model):
         totalOPEX_EUR = extraction (opex/m3 x current extraction; for a well
                         with pump energy data its energy_EUR_m3 share is left out)
                       + pumping energy (pump kWh/day x 365 x the electricity
-                        price of the well's province in this record's year,
+                        price of this record's year, Energy.EnergyTariff,
                         chain.energy_cost_EUR_yr)
                       + imported water (quantity x price)
                       + treatment (mean UnitaryOPEX of that year x volume produced)
                       + network maintenance (EUR/km x length)
         The derived energy cost replaces the stored per-m3 energy share, so a
         supplied opex_EUR_m3 without energy_EUR_m3 is read as excluding energy.
-        Treatment energy (WaterTreatment.EnergyConsumption_MW_day) is not priced
-        here: it is taken to be inside the treatment UnitaryOPEX.
+        Treatment energy is inside the treatment UnitaryOPEX and is not priced
+        again here.
         The inputs (ExtractionWater, ImportedWater, PipeNetwork, MeteredResidential)
         have no year, so they are read as the current state; treatment and the
         electricity price are filtered by this record's year. If no cost data
@@ -1247,7 +1272,7 @@ class TotalWaterProduction(models.Model):
     costYR = models.FloatField(null=True, help_text="in EUR per year")  # EUR/year
     last_updated = models.DateTimeField(default=timezone.now)
 
-    # Used when no ElectricityCost record exists for the source's province/year.
+    # Used when no Energy.EnergyTariff exists.
     DEFAULT_ELECTRICITY_EUR_KWH = DEFAULT_ELECTRICITY_EUR_KWH
 
     def __str__(self):
@@ -1260,12 +1285,13 @@ class TotalWaterProduction(models.Model):
 
         DAG edges: Total_Extraction -> Total_Water_Prod
                    Imported_Water   -> Total_Water_Prod
-                   Energy_Cost      -> Energy_Consumption
+                   Energy_Cost      -> Energy_Consumption (pump kWh priced with the year's
+                       Energy.EnergyTariff, chain.pump_electricity_price_EUR_kWh)
         Many-to-many links only exist once the row is saved, so on the very first
         save (no pk yet) production is 0 until the sources are attached; the
         m2m_changed signal in signals.py then calls save() again.
         """
-        from Energy.models import ElectricityCost
+        from Energy.models import EnergyTariff
 
         if not self.pk:
             self.productionDay = self.productionDay or 0.0
@@ -1290,13 +1316,8 @@ class TotalWaterProduction(models.Model):
             )
             imported = {k: v or 0 for k, v in agg.items()}
 
-        # Electricity price: province of the first linked source, for this year
-        first_source = sources.first()
-        province_id = None
-        if first_source is not None:
-            province_id = Province.objects.filter(
-                geom__contains=first_source.geom.centroid).values_list('pk', flat=True).first()
-        elec_cost = ElectricityCost.price(province_id, self.year, self.DEFAULT_ELECTRICITY_EUR_KWH)
+        # Electricity price of this year (national consumer tariff, CPI-projected beyond its observation)
+        elec_cost = EnergyTariff.electricity_price(self.year, self.DEFAULT_ELECTRICITY_EUR_KWH)
 
         self.productionDay = ((extraction['m3_day'] or 0) + imported['m3_day']) / 1e6  # Mm3/day
         self.productionYR = self.productionDay * 365

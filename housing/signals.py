@@ -143,6 +143,28 @@ def _refresh_neighborhood_affordability(neighborhood_id):
     _resave(HousingAffordability.objects.filter(neighborhood_id=neighborhood_id))
 
 
+RENT_CHUNK = 5000   # rentals re-saved per query
+
+
+def _refresh_rents(property_ids):
+    """
+    Re-save the generated rentals of these properties so their rent follows the dwelling's value again
+    (Rentals.save()). Under a bulk import the ids are queued instead and re-saved once at the end.
+
+    DAG edge: Property -> Rent
+    """
+    pending = getattr(_deferred, "rents", None)
+    if pending is not None:
+        pending.update(property_ids)
+        return
+    ids = sorted(property_ids)
+    for start in range(0, len(ids), RENT_CHUNK):
+        rentals = Rentals.objects.filter(generated=True, property_id__in=ids[start:start + RENT_CHUNK],
+                                         rentBasis_EUR_per_sqm__isnull=False).select_related("property")
+        # only a rent that really changes is saved (and refreshes its neighborhood's affordability)
+        _resave([r for r in rentals if (rent := r.value_rent()) and abs(rent - r.monthlyRent) > 1e-9])
+
+
 @contextmanager
 def deferred_housing_refresh():
     """
@@ -159,13 +181,15 @@ def deferred_housing_refresh():
 
     _deferred.pending = set()
     _deferred.neighborhoods = set()
+    _deferred.rents = set()
     try:
         yield
     except BaseException:
         pending, _deferred.pending = _deferred.pending, None
         neighborhoods, _deferred.neighborhoods = _deferred.neighborhoods, None
+        rents, _deferred.rents = _deferred.rents, None
         try:
-            _flush_housing_refresh(pending, neighborhoods)
+            _flush_housing_refresh(pending, neighborhoods, rents)
         except Exception:
             # e.g. the transaction is already broken; don't mask the original error
             logger.exception("Deferred housing refresh failed after an aborted block")
@@ -173,12 +197,22 @@ def deferred_housing_refresh():
     else:
         pending, _deferred.pending = _deferred.pending, None
         neighborhoods, _deferred.neighborhoods = _deferred.neighborhoods, None
-        _flush_housing_refresh(pending, neighborhoods)
+        rents, _deferred.rents = _deferred.rents, None
+        _flush_housing_refresh(pending, neighborhoods, rents)
 
 
-def _flush_housing_refresh(city_ids, neighborhood_ids=()):
+def _flush_housing_refresh(city_ids, neighborhood_ids=(), rent_property_ids=()):
+    neighborhood_ids = set(neighborhood_ids)
     for city_id in city_ids:
         _refresh_city_housing(city_id)
+    if rent_property_ids:
+        # the re-saved rentals queue their neighborhoods, so each affordability record is derived once
+        _deferred.neighborhoods = queued = set()
+        try:
+            _refresh_rents(rent_property_ids)
+        finally:
+            _deferred.neighborhoods = None
+        neighborhood_ids |= queued
     for neighborhood_id in neighborhood_ids:
         _refresh_neighborhood_affordability(neighborhood_id)
 
@@ -363,6 +397,26 @@ def accessibility_cascaded(sender, mode=None, building_ids=(), **kwargs):
         property_price.reprice(building_ids=building_ids)
     except Exception:   # noqa: BLE001 - never block the accessibility refresh that caused it
         logger.exception("Modelled price refresh failed")
+
+
+# ── property -> rent ─────────────────────────────────────────────────
+
+@receiver(post_save, sender=Property, dispatch_uid="housing_property_rent_saved")
+@receiver(post_save, sender=ResidentialProperty, dispatch_uid="housing_residential_property_rent_saved")
+def property_rent_saved(sender, instance, raw=False, **kwargs):
+    """
+    The generated rent of a dwelling follows its value and area (Rentals.save()): a saved property re-derives its
+    rentals. The bulk repricing (property_price.reprice, bulk_update) calls _refresh_rents itself. Failures never block
+    the property.
+
+    DAG edge: Property -> Rent
+    """
+    if raw:
+        return
+    try:
+        _refresh_rents([instance.pk])
+    except Exception:   # noqa: BLE001 - never block the property save that caused it
+        logger.exception("Rent refresh after a property save failed")
 
 
 # ── a dwelling is saved -> its residents ─────────────────────────────

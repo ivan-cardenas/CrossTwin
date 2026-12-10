@@ -8,7 +8,7 @@ from django.test import SimpleTestCase, TestCase
 
 from administrative.models import City, Province
 from builtup.models import Property
-from Energy.models import ElectricityCost
+from Energy.models import EnergyTariff
 from housing.models import Rentals
 from physicalEnv.models import EnvironmentalCosts
 from watersupply.models import (
@@ -49,6 +49,16 @@ def make_source(**kwargs):
     )
     defaults.update(kwargs)
     return AvailableFreshWater.objects.create(**defaults)
+
+
+def make_tariff(year=2024, variable=0.20, tax=0.10, **kwargs):
+    """A consumer tariff whose pump price (contract price + energy tax) is variable + tax EUR/kWh."""
+    defaults = dict(
+        year=year, gasTransport_EUR_yr=0, gasFixed_EUR_yr=0, gasVariable_EUR_m3=0, gasTax_EUR_m3=0,
+        elecTransport_EUR_yr=0, elecFixed_EUR_yr=0, elecVariable_EUR_kWh=variable, elecTax_EUR_kWh=tax,
+        taxReduction_EUR_yr=0)
+    defaults.update(kwargs)
+    return EnergyTariff.objects.create(**defaults)
 
 
 def make_well(**kwargs):
@@ -188,9 +198,8 @@ class ExtractionAndProductionTests(TestCase):
         self.assertAlmostEqual(production.productionYR, production.productionDay * 365)
         self.assertAlmostEqual(production.costDay, 50 * 10 * TotalWaterProduction.DEFAULT_ELECTRICITY_EUR_KWH)
 
-    def test_production_uses_province_electricity_price(self):
-        province = make_province()
-        ElectricityCost.objects.create(province=province, year=2024, cost_EUR_kWh=0.30)
+    def test_production_uses_the_tariff_electricity_price(self):
+        make_tariff(2024)   # 0.20 + 0.10 EUR/kWh
         make_well()
         production = TotalWaterProduction.objects.create(year=2024, productionDay=0)
         production.source.add(self.source)
@@ -247,49 +256,87 @@ class OpexTests(TestCase):
         opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
         self.assertAlmostEqual(opex.totalOPEX_EUR, 0.04 * 1e6)
 
-    def test_energy_is_priced_with_the_province_electricity_cost(self):
+    def test_energy_is_priced_with_the_tariff_of_the_year(self):
         """DAG edge: Energy_Consumption -> OPEX."""
-        province = make_province()
-        ElectricityCost.objects.create(province=province, year=2024, cost_EUR_kWh=0.30)
-        ElectricityCost.objects.create(province=None, year=2024, cost_EUR_kWh=0.99)  # national: not used
+        make_tariff(2024)
+        make_tariff(2023, variable=0.90, tax=0.09)   # another year: not used
         make_well()
         opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
         self.assertAlmostEqual(opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.30)
 
-    def test_national_price_is_the_fallback(self):
-        ElectricityCost.objects.create(province=None, year=2024, cost_EUR_kWh=0.20)
+    def test_nearest_earlier_tariff_prices_a_year_without_one(self):
+        make_tariff(2022)   # no CPI stored: the price is kept as observed
         make_well()
         opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
-        self.assertAlmostEqual(opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.20)
+        self.assertAlmostEqual(opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.30)
 
     def test_price_change_refreshes_opex_of_that_year(self):
-        province = make_province()
         make_well()
         opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
         other = OPEX.objects.create(year=2023, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
         before = other.totalOPEX_EUR
 
-        price = ElectricityCost.objects.create(province=province, year=2024, cost_EUR_kWh=0.30)
+        price = make_tariff(2024)
+        make_tariff(2023, variable=0.50, tax=0.0)   # the year 2023 has its own tariff: it prices 2023 only
         opex.refresh_from_db()
         other.refresh_from_db()
         self.assertAlmostEqual(opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.30)
-        self.assertAlmostEqual(other.totalOPEX_EUR, before)  # other year untouched
+        self.assertAlmostEqual(other.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.50)
+        self.assertNotAlmostEqual(other.totalOPEX_EUR, before)
 
-        price.delete()
+        price.delete()   # 2024 is then priced from the nearest earlier tariff (2023)
         opex.refresh_from_db()
-        self.assertAlmostEqual(
-            opex.totalOPEX_EUR,
-            WELL_NON_ENERGY_EUR + WELL_KWH_YR * TotalWaterProduction.DEFAULT_ELECTRICITY_EUR_KWH)
+        self.assertAlmostEqual(opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * 0.50)
 
     def test_price_change_refreshes_production_of_that_year(self):
         """DAG edge: Energy_Cost -> Total_Water_Prod."""
-        province = make_province()
         make_well()
         production = TotalWaterProduction.objects.create(year=2024, productionDay=0)
         production.source.add(self.source)
-        ElectricityCost.objects.create(province=province, year=2024, cost_EUR_kWh=0.30)
+        make_tariff(2024)
         production.refresh_from_db()
         self.assertAlmostEqual(production.costDay, 50 * 10 * 0.30)
+
+    def test_tariff_prices_the_pump_energy_of_the_well(self):
+        """DAG edge: Energy_Cost -> Energy_Consumption (energy_EUR_m3 = rate x hours x price / volume)."""
+        make_well(costYear=2024, current_extraction_Mm3_yr=None, demand_extraction_Mm3_yr=None)
+        make_tariff(2024)
+        well = ExtractionWater.objects.get()
+        volume = 0.1 * 10 * 3600                       # m3/day from the pump flow x hours
+        self.assertAlmostEqual(well.energy_EUR_m3, 50 * 10 * 0.30 / volume)
+        # the non-energy part of opex_EUR_m3 (0.03) does not move with the price
+        self.assertAlmostEqual(well.opex_EUR_m3 - well.energy_EUR_m3, 0.03)
+        make_tariff(2025, variable=0.40, tax=0.10)
+        self.assertAlmostEqual(ExtractionWater.objects.get().energy_EUR_m3, 50 * 10 * 0.30 / volume)  # costYear 2024
+
+    def test_well_keeps_its_stored_energy_cost_without_a_tariff(self):
+        well = make_well()
+        well.save()
+        self.assertEqual(ExtractionWater.objects.get().energy_EUR_m3, 0.01)
+
+    def test_deleting_the_tariff_returns_to_the_default_price(self):
+        make_well()
+        tariff = make_tariff(2024)
+        opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
+        tariff.delete()
+        opex.refresh_from_db()
+        self.assertAlmostEqual(
+            opex.totalOPEX_EUR, WELL_NON_ENERGY_EUR + WELL_KWH_YR * TotalWaterProduction.DEFAULT_ELECTRICITY_EUR_KWH)
+
+    def test_tariff_import_inside_a_deferral_refreshes_once(self):
+        from watersupply import signals
+        from watersupply.signals import deferred_water_refresh
+
+        make_well()
+        OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
+        with mock.patch.object(signals, "_refresh_electricity_prices",
+                               wraps=signals._refresh_electricity_prices) as refresh:
+            with deferred_water_refresh():
+                for year in (2022, 2023, 2024):
+                    make_tariff(year)
+                self.assertEqual(refresh.call_count, 3)        # each save queues its year ...
+        self.assertEqual(refresh.call_count, 4)                # ... and the block end runs it once
+        self.assertEqual(set(refresh.call_args.args[0]), {2022, 2023, 2024})
 
     def test_imported_water_and_treatment_are_included(self):
         from watersupply.models import WaterTreatment
@@ -297,7 +344,7 @@ class OpexTests(TestCase):
         ImportedWater.objects.create(sourceName="Imp", quantity_m3_d=1000, price_EUR_m3=2.0)
         WaterTreatment.objects.create(
             year=2024, UnitaryOPEX_EUR_m3=0.10, treatment_efficiency=98.0,
-            samplesWaterQuality_OK=9, samplesWaterQualityTaken=10, EnergyConsumption_MW_day=1.0,
+            samplesWaterQuality_OK=9, samplesWaterQualityTaken=10,
             acceptanceRate=90.0, geom=MultiPoint(Point(X, Y), srid=RD))
         opex = OPEX.objects.create(year=2024, UnitaryOPEX_EUR_m3=0, totalOPEX_EUR=0)
 

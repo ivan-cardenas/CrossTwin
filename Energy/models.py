@@ -8,32 +8,6 @@ COORDINATE_SYSTEM = settings.COORDINATE_SYSTEM
 
 # Create your models here.
 
-class ElectricityCost(models.Model):
-    id = models.AutoField(primary_key=True)
-    province = models.ForeignKey(Province, on_delete=models.DO_NOTHING, help_text="Province code from administrative.Province", null=True)
-    year = models.IntegerField()
-    cost_EUR_kWh = models.FloatField(help_text="Cost in EUR per kilowatt-hour")
-    last_updated = models.DateTimeField(default=timezone.now)
-    
-    def __str__(self):
-        return f"{self.province} - {self.year}: {self.cost_EUR_kWh} EUR/kWh"
-
-    @classmethod
-    def price(cls, province_id, year, default):
-        """
-        EUR/kWh for `province_id` in `year`: the province's record, else a
-        national record (no province), else `default`.
-        """
-        for province in ((province_id,) if province_id is not None else ()) + (None,):
-            row = cls.objects.filter(province_id=province, year=year).order_by('-last_updated', '-id').first()
-            if row is not None:
-                return row.cost_EUR_kWh
-        return default
-
-    class Meta:
-        verbose_name = "Electricity Cost"
-        verbose_name_plural = "Electricity Costs"
-        
 class EnergyTariff(models.Model):
     """
     National mean consumer energy tariffs of a year, including VAT: CBS StatLine 85592NED "Gemiddelde
@@ -54,6 +28,28 @@ class EnergyTariff(models.Model):
     taxReduction_EUR_yr = models.FloatField(help_text="Energy tax reduction per electricity connection, EUR a year (negative)")
     cbsTable = models.CharField(max_length=20, default="85592NED", help_text="CBS table the tariffs come from")
     last_updated = models.DateTimeField(default=timezone.now)
+
+    @classmethod
+    def electricity_price(cls, year, default=None):
+        """
+        EUR/kWh of the electricity an installation draws in `year` (pumps, treatment): the tariff of that year, else
+        the nearest observed one inflated with the CPI (prices.tariff_for_year), else `default`.
+
+        DAG edge: Energy_Cost -> Energy_Consumption
+        """
+        from Energy.calculations import chain, prices
+
+        if year is None:
+            return default
+        history = [chain.tariff_dict(t) for t in cls.objects.all()]
+        cpi = dict(ConsumerPriceIndex.objects.values_list('year', 'index'))
+        price = chain.pump_electricity_price_EUR_kWh(prices.tariff_for_year(history, year, cpi))
+        return default if price is None else price
+
+    @classmethod
+    def latest_year(cls):
+        """Year of the newest tariff row, None without any."""
+        return cls.objects.order_by('-year').values_list('year', flat=True).first()
 
     @classmethod
     def for_year(cls, year):

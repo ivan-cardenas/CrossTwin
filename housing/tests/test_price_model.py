@@ -470,6 +470,21 @@ class PropertyPriceTests(TestCase):
         self.assertAlmostEqual(self.price(self.home), self.expected(NEAR_M), places=2)
         self.assertIsNone(self.price(self.neighbour))
 
+    def test_reprice_re_derives_the_generated_rent_of_the_dwelling(self):
+        """DAG edge Property -> Rent on the bulk path: bulk_update sends no signal, reprice() refreshes the rents itself."""
+        from housing.models import Rentals
+
+        self._supermarket(self.building, NEAR_M)
+        self._supermarket(self.other, NEAR_M)
+        Property.objects.filter(pk=self.home.pk).update(modelledPrice_EUR_per_sqm=1.0)
+        self.home.refresh_from_db()
+        rental = Rentals.objects.create(property=self.home, monthlyRent=1.0, generated=True, rentBasis_EUR_per_sqm=5.0,
+                                        referencePrice_EUR_per_sqm=1.0, valueElasticity=1.0)
+        self.assertAlmostEqual(rental.monthlyRent, 5.0 * 90.0)
+        property_price.reprice()
+        rental.refresh_from_db()
+        self.assertAlmostEqual(rental.monthlyRent, 5.0 * self.price(self.home) * 90.0, places=4)
+
     def test_the_woz_value_is_calibration_not_an_input(self):
         self._supermarket(self.building, NEAR_M)
         self._supermarket(self.other, NEAR_M)

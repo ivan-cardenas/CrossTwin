@@ -228,3 +228,109 @@ class AreaScaledRentTests(TestCase):
         self.assertEqual((rents[small].monthlyRent, rents[large].monthlyRent), (200.0, 600.0))   # 400 x 50 / 100, 400 x 150 / 100
         self.assertEqual(sum(r.monthlyRent for r in rents.values()) / 2, 400.0)
         self.assertIn("x area / mean area", rents[small].method)
+
+
+class RentValueTests(TestCase):
+    """DAG edge Property -> Rent: a generated rent follows the dwelling's value."""
+
+    def setUp(self):
+        self.city = make_city(id=153, cityName="Enschede", geom=make_polygon(257000.0, 470000.0, 2000))
+        make_neighborhood(id="BU01530101", city=self.city, geom=make_polygon(257000.0, 470000.0, 1000))
+        self.building = Building.objects.create(id=1, buildingType="residential", usageFunction=DWELLING,
+                                                geom=make_polygon(257000.0, 470000.0, 30))
+        Postcode6.objects.create(code="7511AA", dataYear=2023, rental_pct=100.0, geom=make_polygon(257000.0, 470000.0, 100))
+        RentLevel.objects.create(city=self.city, year=2024, corpTotalCost_EUR=620, corpAncillaryCost_EUR=220, corpHouseholds=1000,
+                                 privateTotalCost_EUR=1020, privateAncillaryCost_EUR=220, privateHouseholds=0)   # all corporation, rent 400
+        self.pks = [Property.objects.create(name="p", grossArea=100.0, usageFunction=DWELLING, postalCode="7511AA",
+                                            building=self.building, modelledPrice_EUR_per_sqm=price,
+                                            geom=Point(257000.0 + i, 470000.0, srid=SRID)).pk
+                    for i, price in enumerate([6000.0, 3000.0])]      # city mean 4500
+        tenure.assign_tenure()
+
+    def rents(self):
+        return {r.property_id: r.monthlyRent for r in Rentals.objects.all()}
+
+    def test_the_value_factor_and_group_basis_are_pinned(self):
+        self.assertAlmostEqual(chain.value_factor(6000.0, 4000.0, 0.33), 1.5 ** 0.33)
+        self.assertEqual(chain.value_factor(None, 4000.0, 0.33), 1.0)
+        factors = [(1.5, 100.0), (0.5, 100.0)]
+        basis = chain.group_rent_basis(400.0, factors)
+        self.assertAlmostEqual(sum(basis * f * a for f, a in factors) / 2, 400.0)
+        self.assertIsNone(chain.group_rent_basis(400.0, [(1.0, None)]))
+
+    def test_a_corporation_rent_rises_with_value_less_than_proportionally_and_keeps_the_cbs_mean(self):
+        rents = self.rents()
+        high, low = rents[self.pks[0]], rents[self.pks[1]]
+        self.assertGreater(high, low)
+        self.assertLess(high / low, 6000.0 / 3000.0)                       # damped (elasticity 0.33)
+        self.assertAlmostEqual((high + low) / 2, 400.0)
+
+    def test_the_result_depends_on_the_elasticity_assumption(self):
+        ratios = {}
+        for eps in (0.2, 0.33, 0.5, 1.0):
+            with mock.patch.dict(chain.RENT_VALUE_ELASTICITY, {chain.CORPORATION: eps}):
+                Rentals.objects.all().delete()
+                tenure.assign_tenure()
+                rents = self.rents()
+                ratios[eps] = rents[self.pks[0]] / rents[self.pks[1]]
+        self.assertEqual(sorted(ratios.values()), [ratios[e] for e in (0.2, 0.33, 0.5, 1.0)])   # stronger link, larger gap
+        self.assertAlmostEqual(ratios[1.0], 2.0)
+
+    def test_saving_a_property_moves_its_generated_rent_but_not_an_entered_one(self):
+        before = self.rents()[self.pks[1]]
+        Property.objects.filter(pk=self.pks[1]).update(modelledPrice_EUR_per_sqm=6000.0)
+        Property.objects.get(pk=self.pks[1]).save()
+        self.assertGreater(self.rents()[self.pks[1]], before)
+        entered = Rentals.objects.get(property_id=self.pks[0])
+        entered.generated = False
+        entered.save()
+        fixed = entered.monthlyRent
+        Property.objects.filter(pk=self.pks[0]).update(modelledPrice_EUR_per_sqm=9000.0)
+        Property.objects.get(pk=self.pks[0]).save()
+        self.assertEqual(self.rents()[self.pks[0]], fixed)
+
+    def test_a_missing_modelled_price_keeps_the_stored_rent(self):
+        before = self.rents()[self.pks[1]]
+        Property.objects.filter(pk=self.pks[1]).update(modelledPrice_EUR_per_sqm=None)
+        Property.objects.get(pk=self.pks[1]).save()
+        self.assertEqual(self.rents()[self.pks[1]], before)
+
+    def test_a_fresh_resave_leaves_the_drawn_rent_unchanged(self):
+        before = self.rents()
+        for rental in Rentals.objects.all():
+            rental.save()
+        self.assertEqual(self.rents(), before)
+
+    def test_a_deferred_refresh_re_saves_the_rents_once_and_the_affordability_once_per_neighborhood(self):
+        from housing import signals
+        from housing.models import HousingAffordability
+
+        Property.objects.filter(pk__in=self.pks).update(modelledPrice_EUR_per_sqm=9000.0)     # both rents change
+        with mock.patch.object(signals, "_resave", wraps=signals._resave) as resave:
+            with signals.deferred_housing_refresh():
+                for pk in self.pks:
+                    Property.objects.get(pk=pk).save()
+                signals._refresh_rents(self.pks)
+                self.assertEqual(resave.call_count, 0)
+        models = [getattr(call.args[0], "model", None) or type(call.args[0][0]) for call in resave.call_args_list]
+        self.assertEqual(models.count(Rentals), 1)
+        self.assertEqual(models.count(HousingAffordability), 1)
+
+    def test_an_unrelated_property_save_leaves_the_rent_and_the_affordability_alone(self):
+        from housing import signals
+
+        with mock.patch.object(signals, "_resave", wraps=signals._resave) as resave:
+            prop = Property.objects.get(pk=self.pks[0])
+            prop.name = "renamed"
+            prop.save()
+        self.assertEqual([c.args[0].model for c in resave.call_args_list if hasattr(c.args[0], "model")], [])
+
+    def test_a_raw_save_and_the_proxy_sender(self):
+        from housing import signals
+        from housing.models import ResidentialProperty
+
+        with mock.patch.object(signals, "_refresh_rents") as refresh:
+            signals.property_rent_saved(Property, Property.objects.get(pk=self.pks[0]), raw=True)
+            self.assertEqual(refresh.call_count, 0)
+            ResidentialProperty.objects.get(pk=self.pks[0]).save()
+            self.assertEqual(refresh.call_count, 1)

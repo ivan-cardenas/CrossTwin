@@ -135,7 +135,7 @@ def reprice(building_ids=None, model=None):
     the number of properties written. A dwelling the equation cannot be applied to (no postcode area, no
     stored accessibility, a municipality the fit has no effect for) keeps its stored value.
 
-    DAG edge: Accessibility -> Property
+    DAG edges: Accessibility -> Property, Property -> Rent (the generated rents of the repriced dwellings are re-derived)
     """
     from builtup.models import Building, Property
 
@@ -150,6 +150,7 @@ def reprice(building_ids=None, model=None):
                             .values_list("building_id", flat=True).distinct())
     building_ids = sorted(set(building_ids))
     written = 0
+    repriced = []
     label = method_label(model)
     for start in range(0, len(building_ids), BUILDING_CHUNK):
         chunk = building_ids[start:start + BUILDING_CHUNK]
@@ -179,8 +180,14 @@ def reprice(building_ids=None, model=None):
         if updates:
             Property.objects.bulk_update(updates, ["modelledPrice_EUR_per_sqm", "priceModel", "priceMethod"], batch_size=1000)
             written += len(updates)
+            repriced.extend(u.pk for u in updates)
     if written:
         bump_layer_version(Property, ResidentialProperty)
+        # bulk_update sends no signal: the generated rents follow the new values (one affordability refresh per neighborhood)
+        from housing.signals import _refresh_rents, deferred_housing_refresh
+
+        with deferred_housing_refresh():
+            _refresh_rents(repriced)
     return written
 
 

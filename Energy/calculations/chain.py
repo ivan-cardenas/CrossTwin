@@ -48,6 +48,20 @@ def household_energy_cost(gas_m3, electricity_kwh, tariff, gas_free_pct=None):
     return {"gas": gas, "electricity": elec, "total": max(gas + elec, 0.0)}
 
 
+def pump_electricity_price_EUR_kWh(tariff):
+    """
+    EUR/kWh an installation (a well pump, a treatment plant) pays for the electricity it draws: the contract price
+    plus the energy tax and ODE levy of the year's consumer tariff (CBS 85592NED incl. VAT). The per-connection
+    charges (transport, fixed delivery, tax reduction) belong to a household connection and are left out.
+    None without a tariff (the caller then keeps its stored cost or its assumed default).
+
+    DAG edge: Energy_Cost -> Energy_Consumption
+    """
+    if not tariff:
+        return None
+    return tariff["elecVariable_EUR_kWh"] + tariff["elecTax_EUR_kWh"]
+
+
 def expense_quote_pct(cost, income):
     """Yearly cost as % of the yearly income; None without either."""
     if cost is None or not income:

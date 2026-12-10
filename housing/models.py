@@ -270,12 +270,35 @@ class Rentals(models.Model):
     landlord = models.CharField(max_length=20, blank=True, default="", help_text="Landlord type: corporation or private (tenure draw)")
     generated = models.BooleanField(default=False, help_text="Assigned by the tenure draw (tenure.py), not entered")
     method = models.CharField(max_length=255, blank=True, default="", help_text="Source of the rented status and of the rent, with the seed")
+    rentBasis_EUR_per_sqm = models.FloatField(null=True, blank=True, help_text="Rent per m2 and month before the value factor (the asking rent of the city, or the CBS mean rent over the mean value x area of its rentals); set by the tenure draw")
+    referencePrice_EUR_per_sqm = models.FloatField(null=True, blank=True, help_text="Mean modelled price per m2 of the city's dwellings at the draw: the price a dwelling's value is compared with")
+    valueElasticity = models.FloatField(null=True, blank=True, help_text="Elasticity of the rent to the dwelling's value (1 private, WWS-damped for corporations)")
     last_updated = models.DateTimeField(default=timezone.now)
 
     def __str__(self):
         return f"Rental for {self.property}"
 
+    def value_rent(self):
+        """
+        The rent of a generated rental from its dwelling's current value and area: basis x (modelled price / reference)^
+        elasticity x area (chain.dwelling_rent). None for an entered rental or when an input is missing (the stored rent
+        then stays). The reference price and the group basis are those of the draw, so the CBS mean of the group holds at
+        the draw; after a repricing the rents follow the new values around that basis.
+        """
+        prop = self.property
+        if not (self.generated and self.rentBasis_EUR_per_sqm and prop.modelledPrice_EUR_per_sqm
+                and self.referencePrice_EUR_per_sqm):
+            return None
+        elasticity = 1.0 if self.valueElasticity is None else self.valueElasticity
+        factor = chain.value_factor(prop.modelledPrice_EUR_per_sqm, self.referencePrice_EUR_per_sqm, elasticity)
+        return chain.dwelling_rent(self.rentBasis_EUR_per_sqm, factor, prop.livingArea or prop.grossArea)
+
     def save(self, *args, **kwargs):
+        # A generated rent follows the dwelling's value: basis x (modelled price / reference)^elasticity x area. A missing
+        # input keeps the stored rent.
+        rent = self.value_rent()
+        if rent:
+            self.monthlyRent = rent
         # Property has no `price`; use the sale price, else the listing price.
         price = self.property.salePrice_EUR or self.property.listingPrice_EUR
         self.annualRent, self.priceToRentRatio = chain.rent_terms(self.monthlyRent, price)

@@ -29,3 +29,12 @@ class HouseholdEnergyCostTests(SimpleTestCase):
     def test_expense_quote(self):
         self.assertAlmostEqual(chain.expense_quote_pct(2000, 40000), 5.0)
         self.assertIsNone(chain.expense_quote_pct(2000, None))
+
+
+class PumpElectricityPriceTests(SimpleTestCase):
+    def test_pump_price_is_contract_price_plus_tax_without_connection_charges(self):
+        """DAG edge: Energy_Cost -> Energy_Consumption."""
+        self.assertAlmostEqual(chain.pump_electricity_price_EUR_kWh(TARIFF_2025), 0.1517 + 0.12286)
+
+    def test_no_tariff_gives_none(self):
+        self.assertIsNone(chain.pump_electricity_price_EUR_kWh(None))

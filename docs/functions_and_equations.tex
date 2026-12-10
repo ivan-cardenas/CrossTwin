@@ -641,9 +641,9 @@ $V_w$ (\code{ExtractionWater.volume\_m3\_d()}, also used by \code{TotalWaterProd
 \subsection{Energy consumption --- \code{calculate\_energy\_consumption()}}
 \textbf{Location:} \code{watersupply/calculations/indicators.py:100}
 \begin{equation}
-  K = \sum_{w} \big(\texttt{pumpEnergyRate\_kWh\_h}_w \times \texttt{OperationTime\_h\_day}_w\big) + 1000 \times \sum \texttt{EnergyConsumption\_MW\_day}
+  K = \sum_{w} \big(\texttt{pumpEnergyRate\_kWh\_h}_w \times \texttt{OperationTime\_h\_day}_w\big) 
 \end{equation}
-$[K] = \si{kWh/day}$. \textbf{DAG edges:} \dagedge{Total\_Extraction $\rightarrow$ Energy\_Consumption}, \dagedge{Total\_Water\_Prod $\rightarrow$ Energy\_Consumption}, \dagedge{Energy\_Cost $\rightarrow$ Energy\_Consumption} --- \statuspartial{} (Energy\_Cost side of the edge is not read back into this function)
+$[K] = \si{kWh/day}$. \textbf{DAG edges:} \dagedge{Total\_Extraction $\rightarrow$ Energy\_Consumption}, \dagedge{Total\_Water\_Prod $\rightarrow$ Energy\_Consumption}, \dagedge{Energy\_Cost $\rightarrow$ Energy\_Consumption} --- \statuspartial{} (pump energy only; its price is in the OPEX equation and \code{ExtractionWater.derive\_energy\_cost}, below)
 
 \subsection{Pump emissions --- \code{ExtractionWater.save()}}
 \textbf{Location:} \code{watersupply/models.py:317}
@@ -666,14 +666,14 @@ $[K] = \si{kWh/day}$. \textbf{DAG edges:} \dagedge{Total\_Extraction $\rightarro
 \textbf{Location:} \code{watersupply/models.py:640}
 \begin{align}
   \text{Cost}_{\text{extraction}} &= \sum_{w} \big(\texttt{opex\_EUR\_m3}_w - e_w\big) \times \texttt{current\_extraction\_Mm3\_yr}_w \times 10^6, \quad e_w = \texttt{energy\_EUR\_m3}_w \text{ if } w \text{ has pump energy data, else } 0 \\
-  \text{Cost}_{\text{energy}} &= \sum_{w} \texttt{pumpEnergyRate\_kWh\_h}_w \times \texttt{OperationTime\_h\_day}_w \times 365 \times p_{\text{prov}(w),\,\text{year}} \\
+  \text{Cost}_{\text{energy}} &= \sum_{w} \texttt{pumpEnergyRate\_kWh\_h}_w \times h_w \times 365 \times p_{\text{year}} \\
   \text{Cost}_{\text{imported}} &= \sum \big(\texttt{quantity\_m3\_d} \times 365 \times \texttt{price\_EUR\_m3}\big) \\
   \text{Cost}_{\text{treatment}} &= \overline{\texttt{UnitaryOPEX\_EUR\_m3}}_{\,\text{year}} \times V_{\text{yr}} \\
   \text{Cost}_{\text{network}} &= \sum \big(\texttt{maitenanceCost\_EUR\_km} \times \texttt{length\_km}\big) \\
   \texttt{totalOPEX\_EUR} &= \text{Cost}_{\text{extraction}} + \text{Cost}_{\text{energy}} + \text{Cost}_{\text{imported}} + \text{Cost}_{\text{treatment}} + \text{Cost}_{\text{network}} \\
   \texttt{UnitaryOPEX\_EUR\_m3} &= \frac{\texttt{totalOPEX\_EUR}}{V_{\text{yr}}}, \qquad V_{\text{yr}} = V_{\text{extraction}} + V_{\text{imported}}
 \end{align}
-$p$ = \code{ElectricityCost.price()} (EUR/kWh of the well's province in the OPEX year, else a national row, else the assumed default 0.15). The derived pumping cost replaces each well's stored energy share $e_w$; $\text{Cost}_{\text{energy}}$ is computed by \code{watersupply/calculations/chain.py::energy\_cost\_EUR\_yr}. Treatment energy is taken to be inside the treatment \texttt{UnitaryOPEX}. \code{TotalWaterProduction}'s cost is not added (it would count the same pump energy twice). An \code{ElectricityCost} save/delete re-saves the OPEX and production records of its year (\code{electricity\_changed}).
+$p_{\text{year}}$ = \code{EnergyTariff.electricity\_price(year)} = $p_{\text{contract}} + p_{\text{tax}}$ (EUR/kWh, \code{elecVariable\_EUR\_kWh} + \code{elecTax\_EUR\_kWh} of the national CBS 85592NED consumer tariff of the OPEX year; the nearest observed year inflated with the CPI when the year has none; else the assumed default 0.15); $h_w$ the pumping hours. The per-connection charges of the household tariff are not part of it. Each well's stored energy share is derived the same way, $e_w = \texttt{pumpEnergyRate\_kWh\_h} \times h_w \times p_{\texttt{costYear}} / V_{\text{day}}$ (\code{ExtractionWater.derive\_energy\_cost}, \code{chain.pump\_energy\_EUR\_m3}; \texttt{opex\_EUR\_m3} moves by the same amount), and re-derived when a tariff is saved (receiver \code{tariff\_changed}). \textbf{DAG edge:} \dagedge{Energy\_Cost $\rightarrow$ Energy\_Consumption} --- \statusdone{}. The derived pumping cost replaces each well's stored energy share $e_w$; $\text{Cost}_{\text{energy}}$ is computed by \code{watersupply/calculations/chain.py::energy\_cost\_EUR\_yr}. Treatment energy is taken to be inside the treatment \texttt{UnitaryOPEX}. \code{TotalWaterProduction}'s cost is not added (it would count the same pump energy twice). An \code{ElectricityCost} save/delete re-saves the OPEX and production records of its year (\code{electricity\_changed}).
 \begin{equation}
   \texttt{OPEX\_recovered\_PCT} = \frac{\sum \texttt{Recovery\_EUR}}{\texttt{totalOPEX\_EUR}} \times 100
 \end{equation}
@@ -901,6 +901,16 @@ $\overline{\text{WOZ}}_n$ is the CBS mean WOZ value of area $n$ (a neighborhood 
 \end{equation}
 $n_a$ is the number of dwellings of area $a$ (a PC6 postcode area, or the neighborhood where the area has no share), $s_a$ its CBS rental share (\code{Postcode6.rental\_pct}, else the KEA \code{rentalHousing\_pct}) and $k_a$ the number drawn as rented, a seeded random sample of the area's dwellings (seed \code{TENURE\_SEED} = 1, the area's code as key); the other dwellings are owner-occupied. $r_{m,l}$ is the monthly rent given to a rented dwelling of landlord type $l$ (housing corporation or other landlord) in municipality $m$: the CBS (85950NED) mean total housing cost of those tenants minus their mean ancillary cost. A second seeded draw makes a rented dwelling a corporation rental with the probability equal to the corporation share of the municipality's tenant households. These are rents of the whole stock, not asking rents of new lets, and CBS publishes no rent level below the municipality. The rent of dwelling $i$ of a group (city $m$, landlord type $l$) is scaled by area, $r_i = r_{m,l}\,a_i/\bar a_{m,l}$ with $\bar a_{m,l}$ the mean area of the group's rentals, so the group's mean stays $r_{m,l}$ (an assumption: the rent is proportional to the area within the group). Where the city has a Pararius asking rent per m$^2$ ($p_m$, newest quarter, \code{MarketRent}), a private rental instead pays $r = p_m \cdot a$ with $a$ the dwelling's living area (else gross area), as the WOZ value per m$^2$ prices a dwelling from its area, times the factor $f_i = \hat P_i / \overline{\hat P}_m$: the dwelling's modelled price per m$^2$ (the active WOZ fit of the next subsection) over the mean of the city's dwellings, so $r_i = p_m f_i a_i$ and the city mean factor is 1 (an assumption: the rent moves with the value; the Pararius data has no variation inside a city to fit). The rent index of city $m$ in year $y$ is $I_{m,y} = 100\,\bar p_{m,y}/\bar p_{m,2021}$ with $\bar p$ the mean of the quarters of the year, continued after the city's last year by the growth of the national curve (\code{rent\_curve}, the construction of the house price index of the next subsections); the card scales the newest quarter by $I_{m,y}/I_{m,\text{last}}$. Test: \code{housing/tests/test\_tenure.py}.
 
+\subsection{Rent follows the dwelling's value --- \code{dwelling\_rent()}, \code{Rentals.save()}}
+\textbf{Location:} \code{housing/calculations/chain.py::dwelling\_rent}, \code{value\_factor}, \code{group\_rent\_basis}, \code{rent\_elasticity}; \code{housing/calculations/tenure.py}; \code{housing/models.py::Rentals.save}; \code{housing/signals.py::property\_rent\_saved}
+\begin{equation}
+  R_i = b_g \left(\frac{p_i}{\bar p_m}\right)^{\varepsilon_l} A_i, \qquad
+  b_g = \frac{\bar R_g}{\frac{1}{|g|}\sum_{j \in g} (p_j/\bar p_m)^{\varepsilon_l} A_j}
+\end{equation}
+$R_i$ is the monthly rent of a generated rental, $p_i$ the modelled price per m$^2$ of the dwelling (\code{Property.modelledPrice\_EUR\_per\_sqm}), $\bar p_m$ the mean modelled price of the dwellings of its municipality $m$ at the draw (\code{referencePrice\_EUR\_per\_sqm}) and $A_i$ its area (living area, else gross area). $b_g$ is the rent per m$^2$ of the group $g$ of one municipality and landlord type: for a private rental with a Pararius asking rent it is that asking rent, else it is set so that the group's mean rent stays the CBS figure $\bar R_g$ (\code{group\_rent\_basis}; with no value effect it reduces to the area scaling of the previous version). The elasticity $\varepsilon_l$ is 1 for private rents and $0.33$ for corporation rents (\code{WWS\_WOZ\_SHARE}). \textbf{The 0.33 is an assumption:} the WOZ component of the WWS rent points is capped at about a third of the total, which caps a share of points, not the response of the rent to the value (points turn into rent in steps and rents are capped), so results are to be reported with other values (tested at 0.2, 0.33, 0.5 and 1). A missing price keeps the stored rent; entered rents are never changed. Basis, reference price and elasticity are stored on the row; \code{property\_rent\_saved} and the repricing (\code{property\_price.reprice}) re-save the rents, so the stored rent follows the dwelling's value (only a rent that changes is saved). The reference price and the basis are those of the draw: the group's mean rent equals the CBS figure at the draw, and after a repricing the rents move around that basis until the next draw. A dwelling without a modelled price at the draw has the factor 1, and its rent changes when a price appears.
+
+\textbf{DAG edge:} \dagedge{Property $\rightarrow$ Rent} --- \statusdone{} (receiver \code{property\_rent\_saved}; the elasticity of corporation rents is an assumption). Tests: \code{housing/tests/test\_market\_rent.py::RentValueTests}.
+
 \subsection{Monthly market rent of the scenario year --- \code{unit\_market\_rent()} (dashboard)}
 \textbf{Location:} \code{housing/calculations/chain.py::unit\_market\_rent}, \code{typical\_dwelling\_area}, \code{market\_rent}; \code{housing/calculations/indicators.py::rent\_at\_year}
 \begin{equation}
@@ -1005,7 +1015,7 @@ A household $h$ is a dwelling of the neighborhood $n$. Its composition is a seed
   \overline{p}_{\si{EUR/m^2}} = \operatorname{avg}(\texttt{unitaryPrice\_EUR\_per\_sqm}), \qquad
   \overline{v} = \operatorname{avg}(\texttt{vacancyRate})
 \end{equation}
-\textbf{DAG edges:} \dagedge{Housing\_Supply $\rightarrow$ Property}, \dagedge{Zoning\_Status $\rightarrow$ Property}, \dagedge{Property $\rightarrow$ Affordability\_Stress}, \dagedge{Property $\rightarrow$ Rent}, \dagedge{Property $\rightarrow$ House\_Price\_Index}, \dagedge{Property $\rightarrow$ Mortgage} --- \statusgap{} (\code{builtup.Accessibility} now exists, but no price logic reads it, and none of the other outgoing edges are computed --- this function only averages stored fields)
+\textbf{DAG edges:} \dagedge{Housing\_Supply $\rightarrow$ Property}, \dagedge{Zoning\_Status $\rightarrow$ Property}, \dagedge{Property $\rightarrow$ Affordability\_Stress}, \dagedge{Property $\rightarrow$ House\_Price\_Index}, \dagedge{Property $\rightarrow$ Mortgage} --- \statusgap{} (\code{builtup.Accessibility} now exists, but no price logic reads it, and none of the other outgoing edges are computed --- this function only averages stored fields)
 
 \section{Urban heat app}
 \label{sec:urbanheat}
@@ -1315,6 +1325,7 @@ watersupply & \code{calculate\_total\_extraction()} & Available\_FW $\to$ Total\
 watersupply & \code{calculate\_total\_production\_day()} & Total\_Extraction / Imported\_Water $\to$ Total\_Water\_Prod & \statusdone{} \\
 watersupply & \code{calculate\_supply\_security()} / \code{SupplySecurity.save()} & Total\_Water\_Demand / Prod $\to$ Supply\_Security $\to$ Service\_Time & \statusdone{} \\
 watersupply & \code{calculate\_energy\_consumption()} & Total\_Extraction / Prod $\to$ Energy\_Consumption & \statuspartial{} \\
+watersupply & \code{ExtractionWater.derive\_energy\_cost()} / \code{EnergyTariff.electricity\_price()} & Energy\_Cost $\to$ Energy\_Consumption & \statusdone{} \
 watersupply & \code{ExtractionWater.save()} (emissions) & Total\_Extraction $\to$ CO2\_Emission & \statusdone{} \\
 watersupply & \code{OPEX.save()} & Extraction / Energy / Imported / WT\_Cost / Network $\to$ OPEX & \statusdone{} \\
 watersupply & \code{calculate\_opex\_recovery()} & OPEX / CollectionRatio / NRW $\to$ OPEX\_Recovery & \statuspartial{} \\

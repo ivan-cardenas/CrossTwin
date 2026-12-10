@@ -68,28 +68,26 @@ def well_volume_m3_d(well):
     return None
 
 
-def well_cost_EUR_m3(well, year, cpi=None):
+def well_cost_EUR_m3(well, year, cpi=None, electricity_EUR_kWh=None):
     """
     Full cost of a m3 of one well in `year`: labor, energy, chemicals, tax, CO2, drought damage and CAPEX
     (chain.well_cost_EUR_m3). The energy share is derived from the pump (rate x hours x the electricity price
-    of the well's province and year / volume) when the pump data exist, else the stored energy_EUR_m3.
+    of the year, Energy.EnergyTariff / volume) when the pump data exist, else the stored energy_EUR_m3.
     The stored costs are priced in the well's `costYear` and inflated with the CPI `cpi` ({year: index}, default the
     stored Energy.ConsumerPriceIndex) to `year`; the pump energy (the year's electricity price) and the default
     CAPEX of the year are already that year's and are not.
 
     DAG edge: OPEX -> Water_Tariff_Afford
     """
-    from Energy.models import ElectricityCost
-    from administrative.models import Province
+    from Energy.models import EnergyTariff
     from watersupply.models import DEFAULT_ELECTRICITY_EUR_KWH
 
     volume = well_volume_m3_d(well)
     energy = None
     if well.pumpEnergyRate_kWh_h is not None:
-        province_id = Province.objects.filter(geom__contains=well.geom).values_list('pk', flat=True).first()
-        energy = chain.pump_energy_EUR_m3(
-            well.pumpEnergyRate_kWh_h, well.effective_hours(), volume,
-            ElectricityCost.price(province_id, year, DEFAULT_ELECTRICITY_EUR_KWH))
+        if electricity_EUR_kWh is None:
+            electricity_EUR_kWh = EnergyTariff.electricity_price(year, DEFAULT_ELECTRICITY_EUR_KWH)
+        energy = chain.pump_energy_EUR_m3(well.pumpEnergyRate_kWh_h, well.effective_hours(), volume, electricity_EUR_kWh)
     if cpi is None:
         from Energy.models import ConsumerPriceIndex
 
@@ -114,11 +112,12 @@ def tariff_EUR_m3(year):
 
     DAG edge: OPEX -> Water_Tariff_Afford
     """
-    from Energy.models import ConsumerPriceIndex
-    from watersupply.models import ExtractionWater
+    from Energy.models import ConsumerPriceIndex, EnergyTariff
+    from watersupply.models import DEFAULT_ELECTRICITY_EUR_KWH, ExtractionWater
 
     cpi = dict(ConsumerPriceIndex.objects.values_list('year', 'index'))
-    rows = [(well_cost_EUR_m3(w, year, cpi), well_volume_m3_d(w))
+    price = EnergyTariff.electricity_price(year, DEFAULT_ELECTRICITY_EUR_KWH)   # one lookup for every well
+    rows = [(well_cost_EUR_m3(w, year, cpi, price), well_volume_m3_d(w))
             for w in ExtractionWater.objects.filter(is_active=True)]
     rows = [(cost, volume) for cost, volume in rows if volume]
     if any(cost is None for cost, _ in rows):
