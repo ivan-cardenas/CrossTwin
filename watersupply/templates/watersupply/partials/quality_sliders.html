@@ -1,0 +1,69 @@
+{% load l10n %}
+{% load indicator_help %}
+{% comment %}
+Water-quality game: treatment efficiency and how strongly users react to non-compliance
+(watersupply/calculations/chain.py). Assumptions, not data; nothing is stored.
+{% endcomment %}
+<div class="slider-container">
+  <div><span class="threshold-tag warn">Indicative scenario · not backed by data</span></div>
+  <div class="slider-header">
+    <div class="slider-header-left">
+      <div class="card-icon">🧪</div>
+      <span class="card-label">Treatment Efficiency</span>
+      {% info_help "water.quality_acceptance" %}
+    </div>
+    <div class="slider-value-display">
+      <span id="treatment-display">{{ indicators.wq_treatment_eff|unlocalize }}</span>
+      <span class="slider-unit">%</span>
+    </div>
+  </div>
+  <div class="slider-zones-container">
+    <div class="slider-zones"><div class="sz-bad" style="flex:80;"></div><div class="sz-warn" style="flex:14;"></div><div class="sz-ok" style="flex:6;"></div></div>
+    <div class="slider-zone-wrap">
+      <input id="treatment-slider"
+             class="zone-slider"
+             type="range"
+             name="treatment_eff"
+             data-display="treatment-display"
+             min="50" max="100" step="0.1"
+             value="{{ indicators.wq_treatment_eff|unlocalize }}"
+             hx-get="{% url 'watersupply:recalculate_indicators' level location year %}"
+             hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}", "climate": "{{ climate_key|default:"current" }}"}'
+             hx-trigger="input changed delay:200ms"
+             hx-target="#indicators-grid"
+             hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider"/>
+    </div>
+    <div class="slider-threshold-labels"><span>50</span><span>90</span><span>97</span><span>100</span></div>
+  </div>
+</div>
+<div class="slider-container">
+  <div class="slider-header">
+    <div class="slider-header-left">
+      <div class="card-icon">🙅</div>
+      <span class="card-label">User Sensitivity to Quality</span>
+      
+    </div>
+    <div class="slider-value-display">
+      <span id="wq-sensitivity-display">{{ indicators.wq_sensitivity|unlocalize }}</span>
+      <span class="slider-unit">% users / point</span>
+    </div>
+  </div>
+  <div class="slider-zones-container">
+    <div class="slider-zones"><div class="sz-ok" style="flex:25;"></div><div class="sz-warn" style="flex:25;"></div><div class="sz-bad" style="flex:50;"></div></div>
+    <div class="slider-zone-wrap">
+      <input id="wq-sensitivity-slider"
+             class="zone-slider"
+             type="range"
+             name="wq_sensitivity"
+             data-display="wq-sensitivity-display"
+             min="0" max="20" step="0.5"
+             value="{{ indicators.wq_sensitivity|unlocalize }}"
+             hx-get="{% url 'watersupply:recalculate_indicators' level location year %}"
+             hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}", "climate": "{{ climate_key|default:"current" }}"}'
+             hx-trigger="input changed delay:200ms"
+             hx-target="#indicators-grid"
+             hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider"/>
+    </div>
+    <div class="slider-threshold-labels"><span>0</span><span>5</span><span>10</span><span>20</span></div>
+  </div>
+</div>

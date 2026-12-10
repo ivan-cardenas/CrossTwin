@@ -862,6 +862,13 @@
 .summary-more:hover { color: var(--text-main); background: var(--bg-raised); }
 .side-panel[data-tab="summary"] .summary-more { display: flex; }
 
+/* Quality tab (watersupply/partials/quality_sliders.html): the header, its sliders and the grid's .quality-card;
+   elsewhere neither */
+.side-panel[data-tab="quality"] .lens-panel > :not(.ind-header):not(.quality-tab):not(#indicators-grid),
+.side-panel[data-tab="quality"] #indicators-grid .card:not(.quality-card),
+#side-panel:not([data-tab="quality"]) .lens-panel .quality-tab,
+#side-panel:not([data-tab="quality"]) .lens-panel .quality-card { display: none; }
+
 /* Projects tab (housing/partials/projects_list.html): only the project list; elsewhere no list */
 .side-panel[data-tab="projects"] .lens-panel > :not(.projects-tab) { display: none; }
 #side-panel:not([data-tab="projects"]) .lens-panel .projects-tab { display: none; }

@@ -39,7 +39,7 @@
           hx-get="{% url 'watersupply:recalculate_indicators' level location year %}"
           hx-trigger="input changed delay:200ms"
           hx-target="#indicators-grid"
-          hx-include="#consumption-slider, #rain-slider, input[name=season]:checked"
+          hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider"
         />
       </div>
       <!-- threshold labels -->
@@ -61,5 +61,10 @@
 {% endblock %}
 
 {% block grid %}{% include 'watersupply/partials/indicators_grid.html' %}{% endblock %}
+
+{% block grid_wrapper %}
+  {{ block.super }}
+  {% include 'watersupply/partials/quality_sliders.html' %}
+{% endblock %}
 
 {% block extra_js %}<script src="{% static 'js/indicators/water.js' %}"></script>{% endblock %}

@@ -3,7 +3,7 @@
 <div class="lens-panel" style="padding: 0 4px;">
 
   <!-- Header -->
-  <div style="margin-bottom:16px;">
+  <div class="ind-header" style="margin-bottom:16px;">
     <div class="ind-kicker">
       Water Supply Indicators
     </div>
@@ -54,7 +54,7 @@
                hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}", "climate": "{{ climate_key|default:"current" }}"}'
                hx-trigger="input changed delay:200ms"
                hx-target="#indicators-grid"
-               hx-include="#consumption-slider, #rain-slider, input[name=season]:checked"/>
+               hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider"/>
       </div>
       <div class="slider-threshold-labels">
         <span>50</span><span>150</span><span>250</span><span>300</span>
@@ -65,10 +65,14 @@
 
   <div class="whatif-only">{% include 'watersupply/partials/rain_slider.html' %}</div>
 
+  <!-- Quality tab (Panels.js): these sliders with the grid's .quality-card -->
+  <div class="quality-tab whatif-only" data-tab-label="Quality">{% include 'watersupply/partials/quality_sliders.html' %}</div>
+
   <!-- Cards — swap target for recalculate -->
   <div id="indicators-grid">
     {% include 'watersupply/partials/indicators_grid.html' %}
   </div><!-- /#indicators-grid -->
+
 
   <!-- Summary tab: headline cards only; the rest with the what-ifs (Panels.js::setPanelTab) -->
   <button type="button" class="summary-more" data-panel-tab="whatif">

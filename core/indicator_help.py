@@ -50,6 +50,17 @@ HELP = {
         ],
         "note": "Continuous supply (24 h) is the target.",
     },
+    "water.quality_acceptance": {
+        "title": "Quality and Payment (what-if)",
+        "what": "A scenario game: if the water gets worse, some users stop accepting it and stop paying.",
+        "how": "Treatment efficiency scales the share of samples meeting the standards. Below the target, users stop accepting the water at the rate of the sensitivity slider. The observed collection ratio and revenue are multiplied by the change in acceptance, so with the sliders untouched they are the observed ones.",
+        "eq": [
+            "Samples OK (%) = observed × {efficiency | observed efficiency}, at most 100",
+            "Acceptance = 1 − sensitivity × max(0, 99 − samples OK) / 100, at least 0",
+            "Collection = observed collection × {acceptance | observed acceptance}",
+        ],
+        "note": "No data links quality to payment: the 99 % target, the sensitivity and the linear forms are assumptions. Without treatment records the baseline is assumed (98 % efficiency, 99.9 % compliance).",
+    },
     "water.opex": {
         "title": "OPEX",
         "what": "Estimated yearly operating cost of producing the area's water.",

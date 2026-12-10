@@ -80,6 +80,8 @@ class WaterSupplyIndicators(IndicatorsProcessor):
         {**unit_inputs(), **population_inputs(),
          'consumption': literal('Consumption (L/person/day)', 'Domestic consumption what-if.', number(1, 1000)),
          'rain_mm': literal('Rain event (mm)', 'Depth of the design rain event.', number(1, 200)),
+         'treatment_eff': literal('Treatment efficiency (%)', 'Water-quality what-if.', number(50, 100)),
+         'wq_sensitivity': literal('Quality sensitivity', 'Assumed % of users lost per point of non-compliance.', number(0, 20)),
          'climate': literal('KNMI\'23 scenario', 'Climate scenario (default: current climate).',
                             {'type': 'string', 'enum': list(climate.SCENARIOS), 'default': climate.CURRENT}),
          'season': literal('Season', "Groundwater season of the infiltration what-if: 'wet' (GHG) or 'dry' (GLG).",

@@ -207,10 +207,12 @@
            shown while #panel-body holds a lens's indicator panel (.lens-panel).
            Summary = headline cards, What-if = sliders + every card, Calculate =
            #panel-calculate. Calculate only for lenses with tools (Config.js::LENSES);
-           Projects only for a panel holding a .projects-tab (housing: new areas). -->
+           Projects only for a panel holding a .projects-tab (housing: new areas),
+           Quality only for one holding a .quality-tab (water: assumed quality-to-payment what-if). -->
       <div class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Panel views" hidden>
         <button type="button" role="tab" class="panel-tab" data-tab="summary" aria-selected="true">Summary</button>
         <button type="button" role="tab" class="panel-tab" data-tab="whatif" aria-selected="false">What-if</button>
+        <button type="button" role="tab" class="panel-tab" data-tab="quality" aria-selected="false" hidden>Quality</button>
         <button type="button" role="tab" class="panel-tab" data-tab="calculate" aria-selected="false">Calculate</button>
         <button type="button" role="tab" class="panel-tab" data-tab="projects" aria-selected="false" hidden>Projects</button>
         <button type="button" class="panel-tab whatif-reset" id="whatif-reset" hidden

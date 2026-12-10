@@ -700,7 +700,7 @@ Uses the city's most recent \code{ConsumptionCapita} record (not filtered by yea
 \begin{equation}
   \text{CR\%} = \frac{\sum \texttt{collected\_meters}}{\sum \texttt{installed\_meters}} \times 100
 \end{equation}
-\textbf{DAG edges:} \dagedge{Metered\_Res\_Water $\rightarrow$ CollectionRatio}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ CollectionRatio} --- \statuspartial{} (the collected meters are scaled by the stored \code{affordable\_share}; the acceptance rate is ignored). Household bill $B = c \cdot 365/1000 \cdot n \cdot \tau$ ($c$ L/person/day, $n$ household size, $\tau$ tariff) against the household income $Y = Y_{std} \cdot e$ (CBS standardised income, equivalence scale): burden $b = 100\,B/Y$, the Population panel's water quote; affordable share $s = 1$ if $b \le \theta$, else $\theta / b$, with $\theta$ = \code{userAffordability\_PCT} read as the maximum share of income (default 3\,\%, UNDP HDR 2006); effective ratio = collected / installed $\cdot\, s$ (\code{watersupply/calculations/chain.py::affordable\_share}, \code{effective\_collection\_ratio}). For a year $t$ other than the tariff year the tariff is inflated with the CPI and $Y$ is that of $t$ (observed, else trend), so the collection changes with time (\code{collection.meter\_collection\_ratio}). The share is a smooth mean-burden rule, not a measured payment rate
+\textbf{DAG edges:} \dagedge{Metered\_Res\_Water $\rightarrow$ CollectionRatio}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ CollectionRatio} --- \statuspartial{} (the collected meters are scaled by the stored \code{affordable\_share}; the acceptance rate only enters the dashboard what-if \code{\_quality\_whatif}). Household bill $B = c \cdot 365/1000 \cdot n \cdot \tau$ ($c$ L/person/day, $n$ household size, $\tau$ tariff) against the household income $Y = Y_{std} \cdot e$ (CBS standardised income, equivalence scale): burden $b = 100\,B/Y$, the Population panel's water quote; affordable share $s = 1$ if $b \le \theta$, else $\theta / b$, with $\theta$ = \code{userAffordability\_PCT} read as the maximum share of income (default 3\,\%, UNDP HDR 2006); effective ratio = collected / installed $\cdot\, s$ (\code{watersupply/calculations/chain.py::affordable\_share}, \code{effective\_collection\_ratio}). For a year $t$ other than the tariff year the tariff is inflated with the CPI and $Y$ is that of $t$ (observed, else trend), so the collection changes with time (\code{collection.meter\_collection\_ratio}). The share is a smooth mean-burden rule, not a measured payment rate
 
 \subsection{Water supply users --- \code{UsersLocation.save()}}
 \textbf{Location:} \code{watersupply/models.py::UsersLocation.save}; \code{watersupply/calculations/users.py::neighborhood\_users}
@@ -773,7 +773,16 @@ The Infrastructure Leakage Index follows the IWA Water Loss Task Force methodolo
 \begin{equation}
   \text{Compliance\%} = \frac{\sum \texttt{samplesWaterQuality\_OK}}{\sum \texttt{samplesWaterQualityTaken}} \times 100
 \end{equation}
-\textbf{DAG edges:} \dagedge{WT\_Efficiency $\rightarrow$ Samples\_WQ}, \dagedge{Samples\_Taken $\rightarrow$ Samples\_WQ}, \dagedge{Samples\_WQ $\rightarrow$ User\_Acceptance\_WS} --- \statusgap{} (\code{acceptance\_rate} in the return value is $\operatorname{avg}(\texttt{acceptanceRate})$, an independent stored field unrelated to the computed compliance percentage)
+\textbf{DAG edges:} \dagedge{WT\_Efficiency $\rightarrow$ Samples\_WQ}, \dagedge{Samples\_Taken $\rightarrow$ Samples\_WQ}, \dagedge{Samples\_WQ $\rightarrow$ User\_Acceptance\_WS} --- \statuspartial{} (the observed figures; the \code{acceptance\_rate} returned is $\operatorname{avg}(\texttt{acceptanceRate})$, a stored field unrelated to compliance; the links are the what-if below)
+
+\subsection{Water quality, acceptance and payment (what-if) --- \code{\_quality\_whatif()}}
+\textbf{Location:} \code{watersupply/views.py::\_quality\_whatif}; \code{watersupply/calculations/chain.py}
+\begin{align}
+  C &= \min\left(100,\; C_0 \, e / e_0\right) \\
+  A(C) &= \max\left(0,\; 1 - s \max(0,\, 99 - C)/100\right) \\
+  \text{CR} &= \min\left(100,\; \text{CR}_0 \, A(C)/A(C_0)\right)
+\end{align}
+$e$ = treatment efficiency (\%), $C$ = samples meeting the standards (\%), $s$ = \% of users lost per point below the target (default 5), index 0 = observed (without records $e_0 = 98$, $C_0 = 99.9$). Revenue and OPEX recovery scale with CR. If $A(C_0) = 0$ the factor is 1. All relations and constants are \textbf{modelling assumptions}: no data links quality to willingness to pay. Nothing is stored. \textbf{DAG edges:} \dagedge{WT\_Efficiency $\rightarrow$ Samples\_WQ}, \dagedge{Samples\_WQ $\rightarrow$ User\_Acceptance\_WS}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio} --- \statuspartial{}
 
 \subsection{Available fresh water and drought area}
 \textbf{Location:} \code{watersupply/calculations/indicators.py:308, 323}
@@ -1335,7 +1344,7 @@ watersupply & \code{calculate\_coverage()} / \code{CoverageWaterSupply.save()} &
 watersupply & \code{calculate\_nrw()} & Real / Apparent\_Losses $\to$ NRW & \statusdone{} \\
 watersupply & \code{LeakageIndex.save()} / \code{chain.uarl\_m3\_d()} & Real\_Losses / Network $\to$ ILI & \statusdone{} \\
 watersupply & \code{NonRevenueWater.pipe} / \code{calculate\_nrw()} & Network $\to$ Real\_Losses & \statusdone{} \\
-watersupply & \code{calculate\_water\_quality()} & Samples\_WQ $\to$ User\_Acceptance\_WS & \statusgap{} \\
+watersupply & \code{\_quality\_whatif()} & WT\_Efficiency $\to$ Samples\_WQ $\to$ User\_Acceptance\_WS $\to$ CollectionRatio & \statuspartial{} \\
 watersupply & \code{calculate\_available\_freshwater()} & Infiltration / Meteorology $\to$ Available\_FW & \statusgap{} \\
 physicalEnv & \code{weighted\_infiltration\_rate\_mm\_h()} / \code{AvailableFreshWater.save()} & LandCover / Soil\_Type $\to$ Infiltration (stored) & \statusdone{} \\
 watersupply & \code{recharge\_depth\_cm\_yr()} / \code{AvailableFreshWater.save()} & Infiltration / Meteorology $\to$ Available\_FW & \statusdone{} \\

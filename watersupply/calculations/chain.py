@@ -180,6 +180,48 @@ def metered_revenue_EUR_yr(consumption_L_d, population_served, tariff_EUR_m3, co
     return consumption_L_d * DAYS_PER_YEAR / 1000.0 * population_served * tariff_EUR_m3 * collection_ratio
 
 
+# ── Water quality -> user acceptance -> collection (what-if game) ──────
+# There is no data linking quality to willingness to pay: all four constants are MODELLING ASSUMPTIONS for
+# exploring scenarios, not measurements or published values.
+DEFAULT_TREATMENT_EFFICIENCY_PCT = 98.0   # baseline when the year has no WaterTreatment record
+DEFAULT_WQ_COMPLIANCE_PCT = 99.9          # baseline compliance when the year has no samples
+WQ_ACCEPTANCE_TARGET_PCT = 99.0           # at or above this compliance every user accepts the water
+DEFAULT_WQ_SENSITIVITY = 5.0              # % of users lost per percentage point of compliance below the target
+
+
+def compliance_pct_at_efficiency(base_compliance_pct, base_efficiency_pct, efficiency_pct):
+    """
+    Samples meeting the standards (%) if treatment ran at `efficiency_pct`: the baseline compliance scaled by
+    efficiency / baseline efficiency, at most 100. Unchanged at the baseline efficiency or without one.
+
+    DAG edge: WT_Efficiency -> Samples_WQ
+    """
+    if not base_efficiency_pct or efficiency_pct is None:
+        return base_compliance_pct
+    return min(100.0, base_compliance_pct * efficiency_pct / base_efficiency_pct)
+
+
+def user_acceptance_share(compliance_pct, sensitivity=DEFAULT_WQ_SENSITIVITY):
+    """
+    Share of users (0..1) who accept the water: 1 at or above WQ_ACCEPTANCE_TARGET_PCT, then `sensitivity` percent
+    of the users less per percentage point of compliance below it, at least 0.
+
+    DAG edge: Samples_WQ -> User_Acceptance_WS
+    """
+    shortfall = max(0.0, WQ_ACCEPTANCE_TARGET_PCT - compliance_pct)
+    return max(0.0, 1.0 - sensitivity * shortfall / 100.0)
+
+
+def acceptance_collection_factor(acceptance, base_acceptance):
+    """
+    Multiplier of the observed collection ratio: the observed payments already reflect today's acceptance, so only
+    the change counts (1 at the baseline). Users who reject the water do not pay.
+
+    DAG edge: User_Acceptance_WS -> CollectionRatio
+    """
+    return acceptance / base_acceptance if base_acceptance else 1.0
+
+
 HOURS_PER_DAY = 24
 SECONDS_PER_HOUR = 3600
 

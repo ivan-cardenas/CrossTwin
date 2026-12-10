@@ -36,7 +36,7 @@ Zones follow KNMI's daily rain classes: heavy from 25 mm, extreme from 50 mm.
              hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}", "climate": "{{ climate_key|default:"current" }}"}'
              hx-trigger="input changed delay:200ms"
              hx-target="#indicators-grid"
-             hx-include="#consumption-slider, #rain-slider, input[name=season]:checked"/>
+             hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider"/>
     </div>
     <div class="slider-threshold-labels">
       <span>1</span><span>25</span><span>50</span><span>100</span>
@@ -58,7 +58,7 @@ Zones follow KNMI's daily rain classes: heavy from 25 mm, extreme from 50 mm.
          hx-vals='{"pop_scenario": "{{ pop_scenario|default:"prognose" }}", "pop_growth": "{{ pop_growth|default:0|unlocalize }}", "climate": "{{ climate_key|default:"current" }}"}'
          hx-trigger="change"
          hx-target="#indicators-grid"
-         hx-include="#consumption-slider, #rain-slider, input[name=season]:checked">
+         hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, #treatment-slider, #wq-sensitivity-slider">
       <label><input type="radio" name="season" value="wet" {% if indicators.season != 'dry' %}checked{% endif %}/><span>💧 Wet · GHG</span></label>
       <label><input type="radio" name="season" value="dry" {% if indicators.season == 'dry' %}checked{% endif %}/><span>☀️ Dry · GLG</span></label>
     </div>

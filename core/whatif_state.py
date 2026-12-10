@@ -27,6 +27,8 @@ SPECS = {
     "consumption": ("num", 50.0, 300.0),      # L per person per day
     "rain_mm": ("num", 1.0, 200.0),
     "season": ("token",),                     # wet | dry (infiltration)
+    "treatment_eff": ("num", 50.0, 100.0),    # water-quality game
+    "wq_sensitivity": ("num", 0.0, 20.0),
     # climate scenarios (water and urban heat)
     "climate": ("token",),
     "climate_heat": ("token",),

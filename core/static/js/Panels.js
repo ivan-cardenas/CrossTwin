@@ -463,12 +463,15 @@ function syncPanelTabs() {
   const lensPanel = !!body.querySelector('.lens-panel');
   // Projects: lens panels that carry a project list (housing/partials/projects_list.html)
   const hasProjects = !!body.querySelector('.lens-panel .projects-tab');
+  // Quality: the water panel's assumption-based quality-to-payment scenario (a what-if, so Plan only)
+  const hasQuality = !!body.querySelector('.lens-panel .quality-tab');
   // What-if is Plan mode only (Modes.js); Explore and Edit show the baseline
   const planning = (window.MAP_MODE || 'explore') === 'plan';
   let tab = lensPanel ? panelTab : null;
   if (tab === 'calculate' && !tools.length) tab = 'summary';
   if (tab === 'whatif' && !planning) tab = 'summary';
   if (tab === 'projects' && !hasProjects) tab = 'summary';
+  if (tab === 'quality' && !(hasQuality && planning)) tab = 'summary';
 
   tabs.hidden = !lensPanel;
   const resetBtn = document.getElementById('whatif-reset');
@@ -477,6 +480,7 @@ function syncPanelTabs() {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     if (btn.dataset.tab === 'calculate') btn.hidden = !tools.length;
     if (btn.dataset.tab === 'whatif') btn.hidden = !planning;
+    if (btn.dataset.tab === 'quality') btn.hidden = !(hasQuality && planning);
     if (btn.dataset.tab === 'projects') {
       btn.hidden = !hasProjects;
       // the lens names its tab (housing: Projects, water: Extraction)

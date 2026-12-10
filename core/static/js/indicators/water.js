@@ -54,6 +54,14 @@
     rainSlider.addEventListener('input', e => applyRain(parseInt(e.target.value, 10)));
   }
 
+  // Water-quality game sliders: show the value while dragging.
+  document.querySelectorAll('#treatment-slider, #wq-sensitivity-slider').forEach(sl => {
+    sl.addEventListener('input', e => {
+      const disp = document.getElementById(sl.dataset.display);
+      if (disp) disp.textContent = e.target.value;
+    });
+  });
+
   // initGauges needs to be global so htmx:afterSwap (and the grid
   // partial's own trailing script) can call it after every recalculation.
   window.initGauges = function () {

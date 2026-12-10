@@ -279,6 +279,20 @@
     {% endif %}
   </div>
 
+  <!-- Water quality -> user acceptance -> collection (assumption-based what-if) -->
+  <div class="card c2 wide quality-card">
+    <div class="gauge-header">
+      <div class="card-icon">🧪</div>
+      <div class="card-label">Quality and Payment</div>
+      {% info_help "water.quality_acceptance" %}{% include "partials/_show_on_map.html" with layers="watersupply.WaterTreatment" label="water quality" %}
+    </div>
+    <div><span class="threshold-tag warn">Indicative scenario · not backed by data</span></div>
+    <div class="card-value">{% if indicators.collection_ratio != None %}{{ indicators.collection_ratio }}{% else %}—{% endif %}</div>
+    <div class="card-unit">% of meters collected</div>
+    <div class="card-unit">Samples OK {{ indicators.wq_compliance_pct }}% · Users accepting {{ indicators.wq_acceptance_pct }}%{% if indicators.opex_recovery_pct != None %} · OPEX recovered {{ indicators.opex_recovery_pct }}%{% endif %}</div>
+    {% if indicators.wq_baseline_assumed %}<div class="card-unit">Assumed baseline: no treatment samples for this year</div>{% endif %}
+  </div>
+
 </div>
 
 <script>if (typeof initGauges === 'function') initGauges();</script>

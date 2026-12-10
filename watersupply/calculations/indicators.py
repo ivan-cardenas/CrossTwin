@@ -310,7 +310,7 @@ def calculate_collection_ratio(adminBund, year=None):
 
     DAG edges:  Metered_Res_Water      → CollectionRatio
                 Water_Tariff_Afford    → CollectionRatio
-                (User_Acceptance_WS    → CollectionRatio: still a gap)
+                (User_Acceptance_WS    → CollectionRatio: dashboard what-if only, views._quality_whatif)
     """
     neighborhoods = neighborhoods_within(adminBund)
     user_locs = UsersLocation.objects.filter(neighborhood__in=neighborhoods)

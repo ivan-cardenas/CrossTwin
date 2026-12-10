@@ -299,7 +299,46 @@ def _climate_indicators(climate_key, observed_year=None):
     }
 
 
-def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key=climate.CURRENT):
+def _quality_whatif(data, treatment_eff=None, sensitivity=None):
+    """
+    The water-quality game: treatment efficiency -> samples meeting the standards -> user acceptance -> collection
+    ratio and revenue. Relative to the observed baseline, so with the sliders untouched the collection and the
+    recovery equal the stored ones. Dashboard only, nothing is written.
+
+    DAG edges: WT_Efficiency -> Samples_WQ -> User_Acceptance_WS -> CollectionRatio -> OPEX_Recovery
+    """
+    wq = data.get('water_quality', {})
+    base_eff = wq.get('treatment_efficiency') or chain.DEFAULT_TREATMENT_EFFICIENCY_PCT
+    observed = wq.get('compliance_pct')
+    base_compliance = chain.DEFAULT_WQ_COMPLIANCE_PCT if observed is None else observed
+    eff = base_eff if treatment_eff is None else treatment_eff
+    sensitivity = chain.DEFAULT_WQ_SENSITIVITY if sensitivity is None else sensitivity
+
+    compliance = chain.compliance_pct_at_efficiency(base_compliance, base_eff, eff)
+    acceptance = chain.user_acceptance_share(compliance, sensitivity)
+    factor = chain.acceptance_collection_factor(
+        acceptance, chain.user_acceptance_share(base_compliance, sensitivity))
+
+    ratio = data.get('collection_ratio')
+    if ratio:
+        factor = min(factor, 100.0 / ratio)   # no more than every meter pays
+    recovery = data.get('opex_recovery', {})
+    revenue = (recovery.get('revenue_EUR') or 0) * factor
+    total_opex = recovery.get('total_opex_EUR')
+    return {
+        'wq_treatment_eff':     round(eff, 1),
+        'wq_sensitivity':       sensitivity,
+        'wq_compliance_pct':    round(compliance, 1),
+        'wq_acceptance_pct':    round(acceptance * 100, 1),
+        'wq_baseline_assumed':  observed is None or not wq.get('treatment_efficiency'),
+        'collection_ratio':     None if ratio is None else round(ratio * factor, 1),
+        'opex_revenue_EUR':     round(revenue, 2),
+        'opex_recovery_pct':    round(revenue / total_opex * 100, 1) if total_opex else recovery.get('recovery_pct'),
+    }
+
+
+def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key=climate.CURRENT,
+                      treatment_eff=None, wq_sensitivity=None):
     """
     Pure function: takes DB data dict, returns indicators dict.
 
@@ -335,8 +374,8 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
     wq = data.get('water_quality', {})
     # Coverage
     cov = data.get('coverage', {})
-    # OPEX recovery
-    opex_rec = data.get('opex_recovery', {})
+    # Water-quality game: moves the collection ratio and with it the revenue
+    quality = _quality_whatif(data, treatment_eff, wq_sensitivity)
     # Drought
     drought = data.get('drought', {})
 
@@ -365,8 +404,8 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
         'network_length':        data['network_length'],
         'opex':                  f"{opex_total:,.0f}",
         # share of the unit's OPEX the metered revenue covers (no reference budget is known); None without revenue
-        'opex_covered_percent':  (round(min(opex_rec['revenue_EUR'] / opex_total * 100, 100), 1)
-                                  if opex_rec.get('revenue_EUR') and opex_total else None),
+        'opex_covered_percent':  (round(min(quality['opex_revenue_EUR'] / opex_total * 100, 100), 1)
+                                  if data.get('opex_recovery', {}).get('revenue_EUR') and opex_total else None),
         'nrw_m3_d':              round(nrw_m3_d, 1),
         'nrw_percent':           nrw_percent,
         'apparent_losses_m3_d':  round(data.get('apparent_losses_m3_d', 0), 1),
@@ -384,10 +423,8 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
         'compliance_pct':        wq.get('compliance_pct'),
         'treatment_efficiency':  wq.get('treatment_efficiency'),
         'acceptance_rate':       wq.get('acceptance_rate'),
-        # Collection & recovery
-        'collection_ratio':      data.get('collection_ratio'),
-        'opex_revenue_EUR':      opex_rec.get('revenue_EUR', 0),
-        'opex_recovery_pct':     opex_rec.get('recovery_pct'),
+        # Quality game, collection & recovery
+        **quality,
         # Coverage
         'covered_area_km2':      cov.get('covered_area_km2', 0),
         'households_covered':    cov.get('households_covered', 0),
@@ -441,7 +478,9 @@ def compute_indicators(level, location, year, params, default_consumption=None):
         consumption = default_consumption
     data = _with_opex_whatif(data, consumption)
     indicators = _build_indicators(
-        data, consumption_override=consumption, rain_mm=_rain_param(params), climate_key=_climate_param(params))
+        data, consumption_override=consumption, rain_mm=_rain_param(params), climate_key=_climate_param(params),
+        treatment_eff=_bounded_param(params, 'treatment_eff', 50.0, 100.0),
+        wq_sensitivity=_bounded_param(params, 'wq_sensitivity', 0.0, 20.0))
     return data, indicators
 
 
@@ -512,6 +551,15 @@ def _rain_param(params):
         return min(max(float(params['rain_mm']), 1.0), 200.0)
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _bounded_param(params, name, low, high):
+    """A slider value clamped to its range; None when absent or not a number."""
+    try:
+        value = float(params[name])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return min(max(value, low), high) if value == value else None
 
 
 def recalculate_indicators(request, level, location, year):

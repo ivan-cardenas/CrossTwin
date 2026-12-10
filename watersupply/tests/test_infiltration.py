@@ -45,8 +45,9 @@ class InfiltrationIndicatorTests(TestCase):
     def test_panel_carries_both_sliders(self):
         response = self.water()
         self.assertContains(response, 'id="rain-slider"')
-        # consumption slider, rain slider and season switch all send all three values
-        self.assertContains(response, 'hx-include="#consumption-slider, #rain-slider, input[name=season]:checked"', count=3)
+        # every slider and the season switch send all the values
+        self.assertContains(response, 'hx-include="#consumption-slider, #rain-slider, input[name=season]:checked, '
+                                      '#treatment-slider, #wq-sensitivity-slider"', count=5)
         self.assertEqual(response.context['indicators']['rain_mm'], 25)
 
     def test_invalid_rain_falls_back_to_the_default(self):
@@ -155,4 +156,4 @@ class GroundwaterSeasonTests(TestCase):
         response = self.client.get(url, {'season': 'dry'}, **HX)
         self.assertContains(response, 'class="season-switch"')
         self.assertContains(response, 'value="dry" checked')
-        self.assertContains(response, 'input[name=season]:checked', count=3)
+        self.assertContains(response, 'input[name=season]:checked', count=5)
