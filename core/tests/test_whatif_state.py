@@ -25,7 +25,7 @@ class WhatIfStateTests(SimpleTestCase):
 
     def test_every_panel_slider_is_remembered(self):
         request = _request()
-        values = {"consumption": 120, "rain_mm": 30, "season": "wet", "climate": "2050_Hd", "climate_heat": "2050_Hd",
+        values = {"consumption": 120, "rain_mm": 30, "season": "wet", "treatment_eff": 95, "wq_sensitivity": 5, "climate": "2050_Hd", "climate_heat": "2050_Hd",
                   "ta_c": 25, "rh_pct": 60, "wind_ms": 3, "kdown_wm2": 700, "vegetation_pct": 20,
                   "household_size": 2.4, "alone_pct": 35, "mortgage_rate": 4.5, "hpi_long_run": 3,
                   "green_added_ha": 12, "energy_price_pct": 50, "tenure": "owner"}

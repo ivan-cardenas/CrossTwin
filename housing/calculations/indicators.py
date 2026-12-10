@@ -680,7 +680,6 @@ def calculate_property_indicators(adminBund):
 
     DAG edges:  Housing_Supply -> Property
                 Zoning_Status  -> Property
-                Property       -> Affordability_Stress
                 Property       -> Rent
                 Property       -> House_Price_Index
                 Property       -> Mortgage
@@ -799,8 +798,7 @@ def calculate_zoning(adminBund):
 def calculate_affordability(adminBund, year):
     """Housing affordability indicators.
 
-    DAG edges:  Property            -> Affordability_Stress
-                Income_Expenses     -> Affordability_Stress
+    DAG edges:  Income_Expenses     -> Affordability_Stress
                 Mortgage            -> Affordability_Stress
                 Water_Tariff_Afford -> Income_Expenses
                 Rent                -> Income_Expenses
@@ -896,10 +894,11 @@ def what_if_records(records):
         profile = profiles.get(record.neighborhood_id)
         share = record.rentalShareUsed
         rows.append({
-            'income': record.medianIncome, 'rent': record.rentUsed, 'mortgage': record.mortgageUsed,
+            'income': record.medianIncome * (record.equivalenceUsed or 1.0), 'rent': record.rentUsed, 'mortgage': record.mortgageUsed,
             'house_price': record.medianHousePrice, 'term': chain.MORTGAGE_DEFAULT_TERM_YEARS,
             'share': share, 'ses': profile.socioEconomicStatus if profile else None,
             'factors': affordability.tenure_factors(cities.get(record.neighborhood_id), record.year, share),
             'level': record.affordabilityStressLevel,
+            'utilities': chain.monthly_utilities(record.waterCostUsed_EUR_yr, record.energyCostUsed_EUR_yr),
         })
     return rows

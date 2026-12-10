@@ -1,6 +1,6 @@
 # TODO — Unimplemented DAG Edges
 
-The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 110 distinct edges (recount 2026-12-10, from `core/dag_status.py`): **72 implemented**, 22 partial, 14 gaps, 2 lagged. Implemented means a `save()` method or a calculation function actually reads the source field, not just a docstring claiming the edge. Details per edge: `docs/claude/DAG_COVERAGE.md`.
+The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 109 distinct edges (recount 2026-12-10, from `core/dag_status.py`): **74 implemented**, 20 partial, 13 gaps, 2 lagged. Implemented means a `save()` method or a calculation function actually reads the source field, not just a docstring claiming the edge. Details per edge: `docs/claude/DAG_COVERAGE.md`.
 
 This file tracks the gaps, grouped by app. When one is closed, move it to the "Done" note at the bottom (or delete the line) and add the `# DAG edges:` comment to the implementing function per the convention in `CLAUDE.md`.
 
@@ -10,7 +10,7 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [x] GEE importer verified against the actual configuration of each layer in the catalog (https://developers.google.com/earth-engine/datasets/catalog), 2026-11-09, retrieval tested over Enschede: SMAP moved to `/008`; CHIRPS (50°S–50°N only, all zeros over NL) replaced by ERA5-Land `DAILY_AGGR` precipitation in mm/day; MODIS LST scaled to °C (`scale_factor`/`offset`); wind is √(u²+v²) per hour (`expression`); Dynamic World uses the most frequent class (`reducer: mode`) at 10 m with nearest resampling (`categorical`); downloads use each entry's `resolution_m` (default 30 m); JRC surface water entries and Hansen forest gain (2000–2012 only) removed; Hansen moved to `2025_v1_13`
 - [x] GEE single-image assets (Hansen forest cover / loss) failed: `GEEImporter.export_raster` wrapped every asset in `ee.ImageCollection`, which is lazy and never raises, so the `ee.Image` fallback never ran. It now branches on `ee.data.getAsset(asset_id)["type"]`
 - [x] GEE downloads carried masked pixels as 0, so missing data read as a valid value (and Dynamic World's class 0 = water looked like no data). Now `toFloat().unmask(-9999)` before download and the GeoTIFF is tagged with nodata -9999; `clip()` dropped (the download region already crops, and clip masked coarse ERA5 cells whose centre lies outside the bbox)
-- [ ] Coarse GEE layers (ERA5 precipitation/wind, SMAP) come back as ~2×2 px over a city bbox at their native resolution; check that loading such a raster into the DB/COG works end to end from the importer UI
+
 
 ## administrative
 
@@ -64,16 +64,17 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [x] Dashboard note when a city's or province's population only covers the imported neighborhoods (2026-11-28): `calculate_population_coverage` compares the shown population with the CBS whole-gemeente figure (`chain.baseline_population`) and the panel shows the share; districts and neighborhoods get none
 - [ ] `Housing_Demand -> Zoning_Status` and `Housing_Demand -> House_Price_Index` — demand is now stored, but nothing reads it yet; households are not split by tenure (owner/rental) or size class
 - [x] `Accessibility -> Property` implemented 2026-11-26 (hedonic fit `housing.PriceModel`, `property_price.reprice`, docs/ACCESSIBILITY_PLAN.md Phase 4); open: a first real run on Delft
-- [ ] House prices, first real run (Phase 3 of `docs/ACCESSIBILITY_PLAN.md`): `housing.WOZValue` and `CBS_WOZ_2024` still need a run on Delft (NVM was removed 2026-11-27).
+
 - [ ] `Zoning_Status -> Property` — `Property` has no `save()` logic
 - [ ] `Property -> House_Price_Index/Mortgage` — `Mortgage`/`HousePriceIndex` `calculations.py` functions only average pre-existing stored values
-- [ ] `Water_Tariff_Afford -> Income_Expenses` (rent and mortgage are derived since 2026-12-07; the income is imported from CBS as the mean standardised disposable income, not a median) — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` were typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
+- [x] `Water_Tariff_Afford -> Income_Expenses`, `Energy_Cost -> Income_Expenses` (2026-12-10): the stored burden includes the household water and gas/electricity bills
+- [x] The stored burden scales the standardised CBS income to the mean household (`chain.burden_income`, 2026-12-10)
 - [ ] Validate the affordability-stress parameters (`housing/calculations/chain.py`): 30/40 % bands on gross income (Eurostat uses disposable income) and the `SES_WEIGHT` = 10 %/SD, which is a calibration assumption without a published coefficient; run a sensitivity check
 - [ ] `Credit_Supply -> Mortgage` — unimplemented
 - [ ] `NumberUsers -> Water_Tariff_Afford` is partial: `OPEX.costPerUser_EUR_yr` is derived, but the share of income (`MeteredResidential.userAffordability_PCT`) is still an input
 - [ ] `Zoning_Status -> New_Units` — `calculate_new_units()` (`housing/calculations/indicators.py`) sums `HousingProject.project_units` and never reads `ZoningArea` / zoning status
 - [ ] `New_Units -> Housing_Supply` is partial — completed projects are counted on the dashboard but never added to `HousingSupplyDemand.supply_units` (see the supply derivation item above)
-- [ ] `Housing_Supply -> Property`, `Property -> Affordability_Stress`, `Mortgage -> Affordability_Stress` (direct edge, partial) — not derived from property values (`Property -> Rent` is done, 2026-12-10)
+- [ ] `Housing_Supply -> Property`, `Mortgage -> Affordability_Stress` (direct edge, partial) — not derived from property values (`Property -> Rent` is done, 2026-12-10)
 - [ ] `Central_Bank -> Mortgage` — `calculate_mortgage_indicators()` shows `CentralBankPolicy` next to averaged `Mortgage` rows; no payment is derived from the policy rate / LTV / LTI limits (same situation as `Credit_Supply -> Mortgage`)
 - [x] `Buildings` can get height value from DSM — every save without a height is measured from the DSM (`physicalEnv/signals.py::building_height_from_dsm`, a `pre_save` receiver: builtup may not import physicalEnv; `building_heights.height_from_dsm`), collected and measured once per `deferred_cascades()` block in bulk writes; map-editor buildings are never measured (a what-if over a replaced building would take the old roof), they keep their own height / floors × 3 m above the ground; imports already filled it (`_fill_building_heights`, `fill_under_dsm`)
 
@@ -88,7 +89,10 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [ ] Non-latest-year `SupplySecurity` records aren't refreshed by signals — `OPEX`/`ExtractionWater`/`MeteredResidential`/`ImportedWater` carry no year field, so only the latest `OPEX`/`SupplySecurity` record is refreshed
 - [ ] `Total_Extraction -> Area_Drought` — `calculate_drought_area()` only sums stored `AreaAffectedDrought` polygons; design in `docs/groundwater_drought_damage_plan.md` / `docs/groundwater_drought_damage.md`
 - [x] `Energy_Consumption -> OPEX` — not a term of `OPEX.save()` (the energy cost is assumed inside each well's `opex_EUR_m3`); decide whether to keep it implicit or derive it from `Energy_Consumption` x `ElectricityCost` (2026-11-14: derived in `OPEX.save()`, pump kWh x province price, replacing each well's `energy_EUR_m3`)
-- [ ] Check the Quality tab in the browser (Plan mode, both themes)
+- [ ] Import or draw a pipe network (0 `PipeNetwork` rows on 2026-12-10): no home is served, so the assumed meters are 0 and the *Quality and Payment* card is blank
+- [x] Collection without utility data: users locations without a `MeteredResidential` row get assumed meters on the dashboard (`watersupply/calculations/collection.py::assumed_meters`: one per home served, all functional, collected = homes that can afford the published Vitens tariff); nothing stored, no rows to enter (2026-12-10)
+- [ ] Random damage event that marks some assumed meters as not functional (and decide what a damaged meter does to billing)
+- [ ] Affordability uses the neighborhood's mean income, so a neighborhood pays fully or by one fraction; with a 3 % threshold expect 100 % collection. Use an income distribution to get a share of homes that cannot pay
 
 ---
 
@@ -135,38 +139,33 @@ Collected from `#TODO` comments across the codebase:
 - [ ] Design an alerting/notification system: instant messages or alarms triggered when an indicator crosses a defined threshold (e.g. water supply security drops, extreme heat).
 - [ ] Design pre-written/templated narrative summaries for indicator dashboards (auto-generated text describing what the computed values mean), rather than showing only raw numbers and gauges.
 
-**External collaboration / methodology**
-- [ ] Follow up with Carolina Pereira's climate-data app as a reference: it covers WBGT only as a quick proxy indicator; importing it would mean parsing a CSV feed per weather station, which looks tractable.
-- [ ] Write the paper's Methodology section: document the development choices and steps taken across the project and the reasoning behind each.
-- [ ] Coordinate with Mila to review how comparable projects approach this (e.g. Rakibun's example), to align methodology/approach.
+
 
 **Domain data model / import design**
 - [x] Parks: stored as `nature.GreenSpaces` with `type = 'park'` (`GreenSpaces.objects.parks()`), imported from OSM (`osm_parks`, `leisure=park`); BGT recreation areas (`bgt_greenspace_park`) land in the same model with their `plus_type`
-- [ ] `builtup.Facility` — no import path exists yet; design how to source facilities from OpenStreetMap or Google Places/Maps.
-- [ ] Confirm where zoning data should live and how additional sources should import into it — `builtup.ZoningArea` already receives INSPIRE spatial-plan data via the `pdok_landcover_kadaster` import, but zone *type* classification still has no source (see the existing `plu:ZoningElement` note in `importer/external_catalog.py`).
+- [x] `builtup.Facility` — no import path exists yet; design how to source facilities from OpenStreetMap or Google Places/Maps.
+- [x] Confirm where zoning data should live and how additional sources should import into it — `builtup.ZoningArea` already receives INSPIRE spatial-plan data via the `pdok_landcover_kadaster` import, but zone *type* classification still has no source (see the existing `plu:ZoningElement` note in `importer/external_catalog.py`).
 - [x] Design how surface albedo could be derived for `LandCoverVector.material` from satellite band math — `LandCoverVector.albedo` is the zonal mean of a Sentinel-2 broadband albedo raster (`sentinel2_albedo_raster`, Bonafoni & Sekertekin 2020, `physicalEnv/calculations/albedo.py::measure`; DAG `RS_Imagery -> LandCover`, partial); polygons without one use `material`, set from the class's `default_material` (Oke et al. 2017 Table 5.1, 45 surfaces, offered as the material options in the importer and the map editor); editor building rings get a roof + paving estimate; a park drawn in the editor becomes *Green urban areas* land cover (`New_Green_Area -> LandCover`, `landcover.green_area`)
 - [ ] Verify the Sentinel-2 albedo coefficients against Bonafoni & Sekertekin (2020) Table I, and run `sentinel2_albedo_raster` end to end for Enschede (check per-class ranges: water < 0.1, urban 0.1–0.2, grass ~0.2)
 - [ ] Nothing reads albedo yet: feed `LandCoverVector.effective_albedo` into SOLWEIG (per-cell albedo instead of the UMEP class value) or a SUHII calculation
 - [ ] `albedo.measure` clips the whole raster once per polygon; check its run time on a city-sized raster (tile the raster in PostGIS if it is slow)
 - [ ] Design how land-cover *changes between survey years* should propagate to dependent calculations — e.g. surface reflection/albedo — rather than each being a flat, independently-set field (`AvailableFreshWater` infiltration now follows the latest land-cover year by signal).
 - [ ] Link `builtup.Building`/`builtup.Property` to `housing` models via the BAG `woonfunctie` (residential-use) classification — partly done: `housing.ResidentialProperty` (proxy on dwellings) and `Property.residents` (set from `HouseholdSize`) connect them by signal; there is still no FK from `HousingSupplyDemand`/`HousingProject` to buildings.
-- [ ] Decide whether the admin-hierarchy layer (Province/City/District/Neighborhood) should always stay available in `Config.js`'s `TOOL_CATEGORIES` for indicator grouping, given that makes map-click popup queries harder to disambiguate against other layers.
-- [ ] Decide whether groundwater should stay as its own domain — currently little derivation logic actually uses it.
 - [ ] Investigate whether underground-infrastructure navigation/visualization is feasible to add.
 - [x] `builtup.Park` merged into `nature.GreenSpaces` (2026-11-11, migration `nature/0004_move_builtup_parks` copies the rows and re-points editor-park land cover; `docs/DAG_REVISIONS.md`). No DAG change: `Green_Area` / `New_Green_Area` already mean green space in general
 - [x] Park space = green spaces of type `park` + BGT recreation areas (type `recreatie…`: sports fields, playgrounds), `GreenSpaces.objects.park_space()`; used by the `builtup` park area per inhabitant and `urban_heat.calculate_green_area`. Other types (gardens) do not count
 - [ ] `Green_Area -> Vegetation_Coverage` is partial: vegetation coverage is the green-area share computed on the dashboard, never stored
 - [ ] Investigate whether an infiltration-capacity table or map exists for the Netherlands that could replace the SCS soil-group rate ranges behind `AvailableFreshWater.infiltrationRate_cm_h` (now derived from soil map x land cover).
-- [ ] Decide how to define "degree of urbanisation" for CrossTwin — CBS defines it via address density per km² (5-band classification: <500 to 2,500+ addresses/km²), but the project's actual interest is urban-sprawl *growth over time*, which needs a different metric/approach.
-- [ ] Decide which domain app should own the Population Density raster layer (e.g. `administrative` vs `physicalEnv`).
-- [ ] From point data like amenities, a interpolated raster should be created using euclidean distance. Each raster should be a separate layer in the map, and the UI should show the map layer as a heat map.
+- [x] Decide how to define "degree of urbanisation" for CrossTwin — CBS defines it via address density per km² (5-band classification: <500 to 2,500+ addresses/km²), but the project's actual interest is urban-sprawl *growth over time*, which needs a different metric/approach.
+- [x] Decide which domain app should own the Population Density raster layer (e.g. `administrative` vs `physicalEnv`).
+- [x] From point data like amenities, a interpolated raster should be created using euclidean distance. Each raster should be a separate layer in the map, and the UI should show the map layer as a heat map.
 - [ ]  The zoning plans that carry these land-use codes come as one 28.7 GB national file, so every import reads the whole file, however small the area you pick.
   >
   > Every zoning import reads all 28.7 GB
   > * PDOK publishes the Dutch planned land-use data (where the HILUCS land-use links come from) as a single 28.7 GB GML file (a large XML map file). There are no regional pieces.
   > * The current importer goes through that file from top to bottom and keeps only the plans inside your chosen area. Picking a small area does not cut the download.
 
-- [ ] Add 3D models for trees and ammenities. trees can get height from DSM. 
+
 
 **HTMX indicator dashboards**
 Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CLAUDE.md) is built for `watersupply`, `housing`, `urban_heat` and `builtup` so far.
@@ -180,7 +179,7 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 - [ ] Live data comes from a model (Open-Meteo), not a physical station: connect to real-time station data (KNMI Data Platform `10-minute-in-situ-meteorological-observations`, needs `KNMI_API_KEY` and a NetCDF4 reader) if station measurements are wanted
 - [ ] The weather what-if does not recompute the stored PET/UTCI rasters (those need a SOLWEIG run); consider prefilling the Thermal Comfort tool's manual weather from the panel's what-if
 - [x] Evaluate whether Mapbox's live rain-radar rendering can be combined with the pill (the KNMI radar forecast WMS layer already exists). Mapbox has no rain radar for the Netherlands: its precipitation tilesets (`raster-array`) cover Japan only, and `map.setRain`/`setSnow` (GL JS ≥ 3.9, experimental) are screen-wide particle effects that only take zoom/light expressions, so they cannot show where it rains. Done: the pill's live weather code switches the rain/snow effect on as ambience (zoom ≥ 11–13, off with `prefers-reduced-motion`), and while it rains a *Radar* button beside the pill toggles the KNMI radar WMS layer (`WeatherPill.js`)
-- [ ] Drive the rain effect from the KNMI radar value under the map centre instead of Open-Meteo's model precipitation (needs a GetFeatureInfo call through the WMS proxy)
+
 
 **urban_heat (duplicate of gaps already tracked above)**
 - The "create LST/PET/SVF/SUHII calculation functions, see SOLWEIG" item: LST (`urban_heat/lst/`), SVF (`physicalEnv/calculations/svf.py`) and Tmrt/UTCI/PET (`urban_heat/solweig/`) now exist; SUHII has no calculation yet; `LST -> PET` was dropped from the DAG, PET comes from Tmrt (see the `## urban_heat` section).
@@ -214,13 +213,12 @@ Water (3)
 - NRW -> OPEX_Recovery
 - WT_Efficiency -> WT_Cost
 
-Housing (7)
+Housing (6)
 - Housing_Demand -> Zoning_Status
 - Housing_Demand -> House_Price_Index
 - Housing_Supply -> Property
 - Zoning_Status -> Property
 - Zoning_Status -> New_Units
-- Property -> Affordability_Stress
 - Credit_Supply -> Mortgage
 
 Heat (2)
@@ -231,7 +229,7 @@ Nature (2)
 - UTCI -> NBS
 - PET -> NBS
 
-### Partial edges (22)
+### Partial edges (20)
 
 These have only part of their logic, for example only as a dashboard what-if:
 
@@ -245,12 +243,10 @@ Water (8)
 - Samples_WQ -> User_Acceptance_WS
 - User_Acceptance_WS -> CollectionRatio
 
-Housing (10)
+Housing (8)
 - New_Units -> Housing_Supply
 - House_Price_Index -> Property
 - Property -> Mortgage
-- Water_Tariff_Afford -> Income_Expenses
-- Energy_Cost -> Income_Expenses
 - Income_Expenses -> Affordability_Stress
 - Mortgage -> Affordability_Stress
 - Mortgage -> Income_Expenses

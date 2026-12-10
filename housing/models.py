@@ -650,7 +650,7 @@ class HousingAffordability(models.Model):
     medianDisposableIncome = models.FloatField(null=True, blank=True, help_text="Median disposable income in EUR")
     affordabilityIndex = models.FloatField(null=True, blank=True, help_text="Affordability index (median house price divided by median income)")
     affordabilityStressLevel = models.CharField(max_length=50, blank=True, choices=AFFORDABILITY_STRESS_LEVELS, help_text="Affordability stress level: derived in save() from the housing-cost burden and the neighborhood's socio-economic status; a typed value is kept only while the inputs are missing")
-    housingCostBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Housing cost (tenure-weighted rent / mortgage x 12) as % of the median annual income; derived")
+    housingCostBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Housing cost (tenure-weighted rent / mortgage plus water and energy, x 12) as % of the annual household income; derived")
     renterBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Rent as % of the renters' share of the median income (needs TenureIncome and a mortgage input); derived")
     ownerBurden_pct = models.FloatField(null=True, blank=True, editable=False, help_text="Mortgage payment as % of the owners' share of the median income; derived")
     burdenMethod = models.CharField(max_length=200, blank=True, editable=False, help_text="How housingCostBurden_pct was derived: blended, or split by tenure (chain.TENURE_BURDEN_METHOD); derived")
@@ -661,6 +661,10 @@ class HousingAffordability(models.Model):
     mortgageSource = models.CharField(max_length=200, blank=True, editable=False, help_text="Where mortgageUsed comes from (chain.MORTGAGE_PAYMENT_METHOD with the rate year, or the typed input); derived")
     rentalShareUsed = models.FloatField(null=True, blank=True, editable=False, help_text="Share of rental dwellings (%) that weights rent against mortgage; derived")
     rentalShareSource = models.CharField(max_length=100, blank=True, editable=False, help_text="Where rentalShareUsed comes from: the neighborhood's own profile or the mean of the other profiles; derived")
+    waterCostUsed_EUR_yr = models.FloatField(null=True, blank=True, editable=False, help_text="Yearly water bill of the mean household the burden used; derived")
+    energyCostUsed_EUR_yr = models.FloatField(null=True, blank=True, editable=False, help_text="Yearly gas and electricity bill of the mean dwelling the burden used; derived")
+    utilitySource = models.CharField(max_length=200, blank=True, editable=False, help_text="Tariffs behind waterCostUsed_EUR_yr and energyCostUsed_EUR_yr; derived")
+    equivalenceUsed = models.FloatField(null=True, blank=True, editable=False, help_text="CBS equivalence factor that turned the standardised medianIncome into the household income of the burden (None: used as stored); derived")
     sesUsed = models.FloatField(null=True, blank=True, editable=False, help_text="CBS socio-economic status score used for the stress level (None: no social profile); derived")
     sesModifier = models.FloatField(null=True, blank=True, editable=False, help_text="Factor the SES score put on the cost burden; derived")
     stressMethod = models.CharField(max_length=100, blank=True, editable=False, help_text="Method and parameters that produced the stress level (housing/calculations/chain.py::STRESS_METHOD)")
@@ -689,7 +693,13 @@ class HousingAffordability(models.Model):
         rent against mortgage is the share of rental dwellings of the neighborhood's social profile, else the mean of
         the other profiles (affordability.rental_share), never an assumed 50/50.
 
+        The yearly water and gas/electricity bills of the mean household (affordability.water_bill, energy_bill) are
+        added to the rent and the mortgage payment; a bill without inputs keeps its stored value. An imported
+        (standardised) income is first scaled to the mean household (chain.burden_income).
+
         DAG edges: Income_Expenses -> Affordability_Stress
+                   Water_Tariff_Afford -> Income_Expenses
+                   Energy_Cost     -> Income_Expenses
                    Social_Profile  -> Affordability_Stress
                    Rent            -> Income_Expenses
                    Mortgage        -> Affordability_Stress
@@ -728,9 +738,26 @@ class HousingAffordability(models.Model):
             self.mortgageUsed, self.mortgageRateUsed = typed, None
             self.mortgageSource = "stored median mortgage payment (input)" if typed else ""
         # split by tenure where CBS has the incomes of renters and owners of the municipality
-        city_id = Neighborhood.objects.filter(pk=self.neighborhood_id).values_list("district__city_id", flat=True).first()
+        hood = (Neighborhood.objects.filter(pk=self.neighborhood_id)
+                .values("district__city_id", "avgHouseholdSize", "onePersonHouseholds_pct", "households",
+                        "currentPopulation").first()) or {}
+        city_id = hood.get("district__city_id")
+        size = hood.get("avgHouseholdSize")
+        if not size and hood.get("currentPopulation") and hood.get("households"):
+            size = hood["currentPopulation"] / hood["households"]
+        income, self.equivalenceUsed = chain.burden_income(self.medianIncome, self.incomeSource,
+                                                           hood.get("onePersonHouseholds_pct"), size)
         factors = affordability.tenure_factors(city_id, self.year, share)
-        result = chain.affordability_burdens(self.medianIncome, self.rentUsed, self.mortgageUsed, share, ses, factors)
+        water, water_source = affordability.water_bill(self.neighborhood_id, self.year)
+        if water is not None:
+            self.waterCostUsed_EUR_yr = round(water, 2)
+        energy, energy_source = affordability.energy_bill(self.neighborhood_id, self.year)
+        if energy is not None:
+            self.energyCostUsed_EUR_yr = round(energy, 2)
+        if water_source or energy_source:
+            self.utilitySource = "; ".join(f"{k}: {v}" for k, v in (("water", water_source), ("energy", energy_source)) if v)
+        result = chain.affordability_burdens(income, self.rentUsed, self.mortgageUsed, share, ses, factors,
+                                             chain.monthly_utilities(self.waterCostUsed_EUR_yr, self.energyCostUsed_EUR_yr))
         self.renterBurden_pct = None if result["renter"] is None else round(result["renter"] * 100, 2)
         self.ownerBurden_pct = None if result["owner"] is None else round(result["owner"] * 100, 2)
         self.burdenMethod = chain.TENURE_BURDEN_METHOD if result["split"] else "blended: tenure-weighted rent / mortgage over the median income"

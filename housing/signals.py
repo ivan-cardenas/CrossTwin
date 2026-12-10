@@ -34,6 +34,8 @@ from administrative.calculations.population import DEFAULT_SCENARIO
 from administrative.signals import city_population_changed
 from builtup.models import Property
 from builtup.signals import accessibility_changed, residents_changed
+from Energy.models import EnergyTariff
+from watersupply.models import ConsumptionCapita, MeteredResidential, UsersLocation
 from core.cache import bump_layer_version
 
 from administrative.models import Neighborhood
@@ -305,6 +307,89 @@ def rental_changed(sender, instance, raw=False, **kwargs):
             _refresh_neighborhood_affordability(neighborhood_id)
     except Exception:   # noqa: BLE001 - never block the rental that caused it
         logger.exception("Affordability refresh after a rental change failed")
+
+
+# ── water and energy bills -> affordability (income / expenses) ──────
+
+_METERED_FIELDS = ("userTariff_EUR_m3", "tariffYear", "functional_meters", "userLocation_id")
+_CONSUMPTION_FIELDS = ("consumption_capita_L_d", "year", "city_id")
+
+
+def _refresh_affordability_where(**filters):
+    """Re-derive the affordability records of the neighborhoods that have one matching `filters`."""
+    try:
+        for neighborhood_id in (HousingAffordability.objects.filter(**filters)
+                                .values_list("neighborhood_id", flat=True).distinct()):
+            _refresh_neighborhood_affordability(neighborhood_id)
+    except Exception:   # noqa: BLE001 - never block the save that caused it
+        logger.exception("Affordability refresh after a water or energy change failed")
+
+
+@receiver(pre_save, sender=MeteredResidential, dispatch_uid="housing_metered_presave")
+@receiver(pre_save, sender=ConsumptionCapita, dispatch_uid="housing_consumption_presave")
+def water_input_presave(sender, instance, raw=False, **kwargs):
+    """The water cascades re-save these rows often: remember the stored bill inputs to skip unchanged ones."""
+    if raw or instance.pk is None:
+        return
+    fields = _METERED_FIELDS if sender is MeteredResidential else _CONSUMPTION_FIELDS
+    instance._stored_bill_inputs = sender.objects.filter(pk=instance.pk).values_list(*fields).first()
+
+
+def _bill_inputs_unchanged(instance, fields, created):
+    return not created and getattr(instance, "_stored_bill_inputs", None) == tuple(getattr(instance, f) for f in fields)
+
+
+@receiver(post_save, sender=MeteredResidential, dispatch_uid="housing_metered_saved")
+@receiver(post_delete, sender=MeteredResidential, dispatch_uid="housing_metered_deleted")
+def metered_tariff_changed(sender, instance, raw=False, created=False, signal=None, **kwargs):
+    """
+    The metered tariff of a neighborhood prices its water bill.
+
+    DAG edge: Water_Tariff_Afford -> Income_Expenses
+    """
+    if raw or (signal is post_save and _bill_inputs_unchanged(instance, _METERED_FIELDS, created)):
+        return
+    hood = (UsersLocation.objects.filter(pk=instance.userLocation_id)
+            .values_list("neighborhood_id", flat=True).first())
+    if hood is not None:
+        _refresh_affordability_where(neighborhood_id=hood)
+
+
+@receiver(post_save, sender=ConsumptionCapita, dispatch_uid="housing_consumption_saved")
+@receiver(post_delete, sender=ConsumptionCapita, dispatch_uid="housing_consumption_deleted")
+def consumption_changed(sender, instance, raw=False, created=False, signal=None, **kwargs):
+    """
+    The city's litres per person set the volume of every household's water bill.
+
+    DAG edge: Water_Tariff_Afford -> Income_Expenses
+    """
+    if raw or (signal is post_save and _bill_inputs_unchanged(instance, _CONSUMPTION_FIELDS, created)):
+        return
+    _refresh_affordability_where(neighborhood__district__city_id=instance.city_id)
+
+
+@receiver(post_save, sender=EnergyTariff, dispatch_uid="housing_energy_tariff_saved")
+@receiver(post_delete, sender=EnergyTariff, dispatch_uid="housing_energy_tariff_deleted")
+def energy_tariff_changed(sender, instance, raw=False, **kwargs):
+    """
+    A tariff year also prices the years without their own tariff, so every record is re-derived.
+
+    DAG edge: Energy_Cost -> Income_Expenses
+    """
+    if not raw:
+        _refresh_affordability_where()
+
+
+@receiver(post_save, sender=Neighborhood, dispatch_uid="housing_neighborhood_utilities_saved")
+def neighborhood_utilities_changed(sender, instance, raw=False, **kwargs):
+    """
+    The neighborhood's CBS gas and electricity use per dwelling (and its household size, the water volume) set
+    its bills; its household make-up also scales the standardised income.
+
+    DAG edges: Energy_Cost -> Income_Expenses, Income_Expenses -> Affordability_Stress
+    """
+    if not raw:
+        _refresh_affordability_where(neighborhood_id=instance.pk)
 
 
 # ── socio-economic status -> affordability stress ────────────────────

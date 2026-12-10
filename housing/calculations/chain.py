@@ -66,7 +66,7 @@ BURDEN_HIGH = 0.40
 SES_WEIGHT = 0.10
 SES_CLAMP = 2.0
 
-STRESS_METHOD = "cost-burden 30/40 % x SES 10 %/SD (v1)"   # stored with every derived row
+STRESS_METHOD = "cost-burden incl. water and energy, household income, 30/40 % x SES 10 %/SD (v3)"   # stored with every derived row
 
 
 def monthly_housing_cost(rent, mortgage, rental_share_pct=None):
@@ -83,6 +83,17 @@ def monthly_housing_cost(rent, mortgage, rental_share_pct=None):
         return rent if mortgage is None else mortgage
     share = 0.5 if rental_share_pct is None else min(max(rental_share_pct, 0.0), 100.0) / 100.0
     return share * rent + (1.0 - share) * mortgage
+
+
+def monthly_utilities(water_EUR_yr, energy_EUR_yr):
+    """
+    Water and energy bills of a mean household per month, EUR (Eurostat counts them as housing cost in its 40 %
+    overburden rate). One missing bill leaves the other; None without both.
+
+    DAG edges: Water_Tariff_Afford -> Income_Expenses, Energy_Cost -> Income_Expenses
+    """
+    bills = [b for b in (water_EUR_yr, energy_EUR_yr) if b is not None]
+    return sum(bills) / 12.0 if bills else None
 
 
 TENURE_RENTER, TENURE_OWNER = 'renter', 'owner'
@@ -726,17 +737,39 @@ def mean_rental_share(other_shares):
     return sum(shares) / len(shares) if shares else None
 
 
-def affordability_burdens(income, rent, mortgage, rental_share_pct, socio_economic_status, factors):
+def burden_income(median_income, income_source, one_person_pct, average_size):
+    """
+    (yearly household income the burden divides by, equivalence factor used). An imported CBS income (`income_source`
+    set) is standardised to a one-person household, so it is multiplied by the factor of the neighborhood's mean
+    household (mean_equivalence_scale), as the Population panel does. A typed income is already per household, and
+    without the household figures the income stays as stored (factor None).
+
+    DAG edge: Income_Expenses -> Affordability_Stress
+    """
+    scale = mean_equivalence_scale(one_person_pct, average_size) if income_source else None
+    if not median_income or scale is None:
+        return median_income, None
+    return median_income * scale, scale
+
+
+def affordability_burdens(income, rent, mortgage, rental_share_pct, socio_economic_status, factors, utilities=None):
     """
     The stored equation of HousingAffordability.save(), once, for the record and for the dashboard's rate slider:
     {'burden', 'renter', 'owner', 'split', 'level'} (shares of the income, 0.3 = 30 %). The burden is the
     tenure-split one (tenure_burdens) when `factors` and both costs exist, else the blended one
     (housing_cost_burden of monthly_housing_cost); the level is None without a burden.
+    `utilities` (monthly_utilities) is added to the rent and to the mortgage; without a rent or a mortgage there
+    is no burden.
 
     DAG edges: Income_Expenses -> Affordability_Stress
+               Water_Tariff_Afford -> Income_Expenses
+               Energy_Cost     -> Income_Expenses
                Mortgage        -> Affordability_Stress
                Social_Profile  -> Affordability_Stress
     """
+    if utilities:
+        rent = rent + utilities if rent and rent > 0 else rent
+        mortgage = mortgage + utilities if mortgage and mortgage > 0 else mortgage
     renter, owner, split = tenure_burdens(rent, mortgage, income, rental_share_pct, factors)
     burden = split if split is not None else housing_cost_burden(
         monthly_housing_cost(rent, mortgage, rental_share_pct), income)
@@ -760,7 +793,8 @@ def what_if_affordability(records, rate_pct):
     for r in records:
         payment = median_mortgage(r['house_price'], rate_pct, r.get('term') or MORTGAGE_DEFAULT_TERM_YEARS)
         mortgage = payment if payment is not None else r['mortgage']
-        result = affordability_burdens(r['income'], r['rent'], mortgage, r['share'], r['ses'], r['factors'])
+        result = affordability_burdens(r['income'], r['rent'], mortgage, r['share'], r['ses'], r['factors'],
+                                       r.get('utilities'))
         level = result['level'] or r.get('level')
         if level in distribution:
             distribution[level] += 1
@@ -1019,8 +1053,7 @@ def price_to_income(prices, incomes):
     """
     The median multiple (Demographia): median dwelling price / median yearly household income; None without either.
 
-    DAG edges: Property        -> Affordability_Stress
-               Income_Expenses -> Affordability_Stress
+    DAG edges: Income_Expenses -> Affordability_Stress
     """
     price, income = median([p for p in prices if p]), median([i for i in incomes if i])
     return price / income if price and income else None
@@ -1053,8 +1086,7 @@ def cost_to_income(price_multiple, rate_pct, term_years=MORTGAGE_DEFAULT_TERM_YE
     Years of median household income that buying the median home costs, price + mortgage interest:
     price_to_income x purchase_cost_factor. None without a price multiple or a rate.
 
-    DAG edges: Property        -> Affordability_Stress
-               Income_Expenses -> Affordability_Stress
+    DAG edges: Income_Expenses -> Affordability_Stress
                Mortgage        -> Affordability_Stress
     """
     factor = purchase_cost_factor(rate_pct, term_years, ltv)

@@ -190,3 +190,11 @@ Extraction was a typed input, so the demand side (population, consumption per ca
 A household's energy bill is one of its fixed expenses, like rent, mortgage and water (`Water_Tariff_Afford -> Income_Expenses`). `Energy_Cost` only fed the utility's pumping cost (`Energy_Cost -> Total_Water_Prod`) and energy use; the consumer side was missing. The Population panel prices the mean dwelling's gas and electricity use (CBS Wijken en Buurten) with the CBS consumer tariffs of the year (CBS 85592NED) and sets it against the area's household income (energy quote, `Energy/calculations/chain.py::household_energy_cost`). No loop: nothing flows from `Income_Expenses` back to `Energy_Cost`.
 
 - Before: 107 distinct edges. After: 108 distinct edges (69 implemented, 15 partial, 22 gaps, 2 lagged).
+
+## 2026-12-10: `Property -> Affordability_Stress` removed
+
+A property value does not stress a household by itself: it does so through what the household pays. The two paths already in the graph are `Property -> Mortgage -> Affordability_Stress` (owners) and `Property -> Rent -> Income_Expenses -> Affordability_Stress` (tenants), so the direct edge counted the same effect twice. The dashboard's price-to-income and years-of-income figures stay as descriptive indicators, not as a causal edge.
+
+| Change | Edge | Status |
+|---|---|---|
+| removed | `Property -> Affordability_Stress` | was a gap |

@@ -67,3 +67,65 @@ def tenure_factors(city_id, year, rental_share_pct):
         return None
     return chain.tenure_income_factors(tenure.renterIncome_EUR, tenure.ownerIncome_EUR, tenure.allIncome_EUR,
                                        rental_share_pct)
+
+
+def water_bill(neighborhood_id, year):
+    """
+    (EUR a year, source) of the mean household's water in `year`: the city's consumption x the neighborhood's mean
+    household size x the metered tariff of the neighborhood (weighted by functional meters, CPI-inflated to `year`),
+    else the published Vitens tariff. (None, None) without a consumption record or household size.
+
+    DAG edge: Water_Tariff_Afford -> Income_Expenses
+    """
+    from administrative.models import Neighborhood
+    from Energy.calculations import prices
+    from watersupply.calculations import chain as water_chain
+    from watersupply.calculations.collection import cpi_by_year
+    from watersupply.models import ConsumptionCapita, MeteredResidential
+
+    hood = Neighborhood.objects.filter(pk=neighborhood_id).values("avgHouseholdSize", "district__city_id").first()
+    if not hood or not hood["avgHouseholdSize"] or hood["district__city_id"] is None:
+        return None, None
+    record = ConsumptionCapita.for_year(hood["district__city_id"], year)
+    litres = record.consumption_capita_L_d if record else None
+    if litres is None:
+        return None, None
+    cpi = cpi_by_year()
+    rows = MeteredResidential.objects.filter(userLocation__neighborhood_id=neighborhood_id,
+                                             userTariff_EUR_m3__isnull=False)
+    num = den = 0.0
+    for tariff, meters, tariff_year in rows.values_list("userTariff_EUR_m3", "functional_meters", "tariffYear"):
+        weight = meters or 1
+        num += prices.project_value(tariff, tariff_year, year, cpi) * weight
+        den += weight
+    if den:
+        cost = water_chain.household_water_cost(litres, hood["avgHouseholdSize"], num / den)
+        return cost[1], "metered tariff"
+    tariff_year = water_chain.published_tariff_year(year)
+    m3 = litres * hood["avgHouseholdSize"] * water_chain.DAYS_PER_YEAR / 1000.0
+    bill = water_chain.published_bill_EUR_yr(m3, 1, tariff_year)[0]
+    return prices.project_value(bill, tariff_year, year, cpi), f"published Vitens tariff {tariff_year}"
+
+
+def energy_bill(neighborhood_id, year):
+    """
+    (EUR a year, source) of the mean dwelling's gas and electricity in `year`: its CBS use per dwelling x the
+    consumer tariffs of the year (the nearest observed one, CPI-inflated). (None, None) without use or tariffs.
+
+    DAG edge: Energy_Cost -> Income_Expenses
+    """
+    from administrative.models import Neighborhood
+    from Energy.calculations import chain as energy_chain
+    from Energy.calculations import prices
+    from Energy.models import EnergyTariff
+    from watersupply.calculations.collection import cpi_by_year
+
+    use = (Neighborhood.objects.filter(pk=neighborhood_id)
+           .values("gasUse_m3", "electricityUse_kWh", "gasFreeDwellings_pct").first())
+    if not use:
+        return None, None
+    history = [energy_chain.tariff_dict(t) for t in EnergyTariff.objects.order_by("year")]
+    tariff = prices.tariff_for_year(history, year, cpi_by_year())
+    cost = energy_chain.household_energy_cost(use["gasUse_m3"], use["electricityUse_kWh"], tariff,
+                                              use["gasFreeDwellings_pct"])
+    return (cost["total"], f"CBS 85592NED tariffs {tariff['year']}") if cost else (None, None)

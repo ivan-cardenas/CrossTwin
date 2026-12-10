@@ -81,7 +81,9 @@ def fetch(dataset, bbox=None):
         return _result("error", f"CBS {TABLE_ID} returned no annual tariffs.")
 
     created = updated = 0
-    with transaction.atomic():
+    from .batching import deferred_cascades
+
+    with transaction.atomic(), deferred_cascades():
         for year, values in sorted(parsed.items()):
             _, was_created = EnergyTariff.objects.update_or_create(year=year, defaults={**values, "cbsTable": TABLE_ID})
             created += was_created
