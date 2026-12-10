@@ -684,7 +684,7 @@ $p$ = \code{ElectricityCost.price()} (EUR/kWh of the well's province in the OPEX
 \begin{equation}
   \text{Recovery\%} = \frac{\sum_{\text{metered users}} \texttt{Recovery\_EUR}}{\texttt{totalOPEX\_EUR}_{\,\text{year}}} \times 100
 \end{equation}
-\textbf{DAG edges:} \dagedge{OPEX $\rightarrow$ OPEX\_Recovery}, \dagedge{CollectionRatio $\rightarrow$ OPEX\_Recovery}, \dagedge{NRW $\rightarrow$ OPEX\_Recovery} --- \statuspartial{} (computes directly from stored totals; does not call \code{calculate\_collection\_ratio()} or reference NRW, despite the docstring)
+\textbf{DAG edges:} \dagedge{OPEX $\rightarrow$ OPEX\_Recovery}, \dagedge{CollectionRatio $\rightarrow$ OPEX\_Recovery}, \dagedge{NRW $\rightarrow$ OPEX\_Recovery} --- \statuspartial{} (revenue of the year $R_t = \sum c_t \cdot 365/1000 \cdot P \cdot \tau_t \cdot r_t$ with the consumption, CPI-inflated tariff and affordable collection ratio of year $t$, \code{collection.meter\_revenue\_EUR}, \code{chain.metered\_revenue\_EUR\_yr}; recovery = $R_t$ / OPEX; NRW is not referenced)
 
 \subsection{Billed consumption and revenue --- \code{MeteredResidential.save()}}
 \textbf{Location:} \code{watersupply/models.py:172}
@@ -700,7 +700,7 @@ Uses the city's most recent \code{ConsumptionCapita} record (not filtered by yea
 \begin{equation}
   \text{CR\%} = \frac{\sum \texttt{collected\_meters}}{\sum \texttt{installed\_meters}} \times 100
 \end{equation}
-\textbf{DAG edges:} \dagedge{Metered\_Res\_Water $\rightarrow$ CollectionRatio}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ CollectionRatio} --- \statuspartial{} (ignores \code{userAffordability\_PCT} and acceptance rate despite the docstring)
+\textbf{DAG edges:} \dagedge{Metered\_Res\_Water $\rightarrow$ CollectionRatio}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ CollectionRatio} --- \statuspartial{} (the collected meters are scaled by the stored \code{affordable\_share}; the acceptance rate is ignored). Household bill $B = c \cdot 365/1000 \cdot n \cdot \tau$ ($c$ L/person/day, $n$ household size, $\tau$ tariff) against the household income $Y = Y_{std} \cdot e$ (CBS standardised income, equivalence scale): burden $b = 100\,B/Y$, the Population panel's water quote; affordable share $s = 1$ if $b \le \theta$, else $\theta / b$, with $\theta$ = \code{userAffordability\_PCT} read as the maximum share of income (default 3\,\%, UNDP HDR 2006); effective ratio = collected / installed $\cdot\, s$ (\code{watersupply/calculations/chain.py::affordable\_share}, \code{effective\_collection\_ratio}). For a year $t$ other than the tariff year the tariff is inflated with the CPI and $Y$ is that of $t$ (observed, else trend), so the collection changes with time (\code{collection.meter\_collection\_ratio}). The share is a smooth mean-burden rule, not a measured payment rate
 
 \subsection{Water supply users --- \code{UsersLocation.save()}}
 \textbf{Location:} \code{watersupply/models.py::UsersLocation.save}; \code{watersupply/calculations/users.py::neighborhood\_users}

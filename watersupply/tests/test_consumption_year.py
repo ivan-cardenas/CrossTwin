@@ -58,6 +58,18 @@ class ConsumptionForYearTests(TestCase):
         self.assertEqual(_build_indicators(data, consumption_override=150)['consumption_years'], [])
         self.assertGreater(_build_indicators(data)['total_demand_Mm3'], 0)
 
+    def test_opex_bar_is_the_revenue_share_not_a_fixed_budget(self):
+        make_consumption_capita(city=self.city, year=2015, consumption_capita_L_d=135.0)
+        data = _get_adminUnit_data('city', self.city.cityName, 2026)
+        data['opex_total'] = 1_000_000.0
+        data.pop('opex_unitary', None), data.pop('opex_unitary_whatif', None)
+        data['opex_recovery'] = {'revenue_EUR': 250_000.0}
+        self.assertEqual(_build_indicators(data)['opex_covered_percent'], 25.0)
+        data['opex_recovery'] = {'revenue_EUR': 5_000_000.0}
+        self.assertEqual(_build_indicators(data)['opex_covered_percent'], 100.0)     # capped
+        data['opex_recovery'] = {'revenue_EUR': 0}
+        self.assertIsNone(_build_indicators(data)['opex_covered_percent'])           # no revenue: no bar
+
 
 class StoredDemandUsesTheClosestYearTests(TestCase):
     def setUp(self):

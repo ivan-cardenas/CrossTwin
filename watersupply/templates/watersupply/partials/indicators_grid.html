@@ -113,10 +113,11 @@
       <div class="card-value">€ {{ indicators.opex }}</div>
       <div class="card-unit">EUR / year</div>
     </div>
+    {% if indicators.opex_covered_percent is not None %}
     <div style="position:relative;">
       <div class="bar-track" style="height:8px;">
         <div class="bar-fill"
-             style="width: {{ indicators.opex_percent }}%;
+             style="width: {{ indicators.opex_covered_percent }}%;
                     background: #ef4444;">
         </div>
       </div>
@@ -124,10 +125,15 @@
                   margin-top:6px; font-size:9px;
                   color:rgba(var(--accent-1-rgb), 0.35); font-family:var(--font-mono);">
         <span>0%</span>
-        <span>{{ indicators.opex_percent }}% of budget cap</span>
+        <span>{{ indicators.opex_covered_percent }}% covered by revenue</span>
         <span>100%</span>
       </div>
     </div>
+    {% else %}
+    <div style="margin-top:6px; font-size:9px; color:rgba(var(--accent-1-rgb), 0.35); font-family:var(--font-mono);">
+      No revenue data: no reference to compare the cost with
+    </div>
+    {% endif %}
   </div>
 
   <!-- NRW -->

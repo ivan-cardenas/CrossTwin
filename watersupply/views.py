@@ -34,7 +34,6 @@ from django.contrib.gis.db.models.functions import Intersection, Length
 from django.contrib.gis.measure import D
 
 # ── constants ─────────────────────────────────────────────────────────
-MAX_OPEX_EUR      = 10_000_000
 MAX_CONSUMPTION   = 300
 RAIN_MM_DEFAULT   = 25     # design rain event of the infiltration what-if, mm
 
@@ -91,7 +90,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
     water_quality = calculate_water_quality(year)
 
     # Collection ratio (DAG: Metered_Res_Water → CollectionRatio)
-    collection_ratio = calculate_collection_ratio(adminUnit)
+    collection_ratio = calculate_collection_ratio(adminUnit, year)
 
     # OPEX recovery (DAG: OPEX → OPEX_Recovery)
     opex_recovery = calculate_opex_recovery(year, adminUnit)
@@ -365,7 +364,9 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
         'service_time_percent':  round(service_time / chain.SERVICE_HOURS_MAX * 100, 1),
         'network_length':        data['network_length'],
         'opex':                  f"{opex_total:,.0f}",
-        'opex_percent':          min(opex_total / MAX_OPEX_EUR * 100, 100),
+        # share of the unit's OPEX the metered revenue covers (no reference budget is known); None without revenue
+        'opex_covered_percent':  (round(min(opex_rec['revenue_EUR'] / opex_total * 100, 100), 1)
+                                  if opex_rec.get('revenue_EUR') and opex_total else None),
         'nrw_m3_d':              round(nrw_m3_d, 1),
         'nrw_percent':           nrw_percent,
         'apparent_losses_m3_d':  round(data.get('apparent_losses_m3_d', 0), 1),

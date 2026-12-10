@@ -125,6 +125,61 @@ def household_water_cost(consumption_L_d, household_size, tariff_EUR_m3):
     return m3, m3 * tariff_EUR_m3
 
 
+WATER_AFFORDABILITY_THRESHOLD_PCT = 3.0
+"""Fallback affordability threshold: the water bill should not exceed 3 % of household income (UNDP Human Development
+Report 2006; the WHO/UN-Water guidance value). A MeteredResidential row carries its own threshold (userAffordability_PCT)."""
+
+
+def water_burden_pct(bill_EUR_yr, income_EUR_yr):
+    """
+    Share of the income the water bill takes, in percent. None without a bill or a positive income.
+
+    DAG edge: Water_Tariff_Afford -> CollectionRatio
+    """
+    if bill_EUR_yr is None or not income_EUR_yr or income_EUR_yr <= 0:
+        return None
+    return bill_EUR_yr / income_EUR_yr * 100.0
+
+
+def affordable_share(burden_pct, threshold_pct=WATER_AFFORDABILITY_THRESHOLD_PCT):
+    """
+    Share of the billed households that can afford the tariff, 0..1: all of them while the burden stays within the
+    threshold, else threshold / burden (a mean burden twice the threshold leaves half of the bills payable; the
+    rest is not collected). None without a burden: the stored collection stays as it is.
+
+    DAG edge: Water_Tariff_Afford -> CollectionRatio
+    """
+    if burden_pct is None or threshold_pct is None or threshold_pct <= 0:
+        return None
+    if burden_pct <= threshold_pct:
+        return 1.0
+    return threshold_pct / burden_pct
+
+
+def effective_collection_ratio(collected_meters, installed_meters, share=None):
+    """
+    Collected / installed meters, 0..1, scaled by the affordable share (1 when unknown): the meters whose
+    households cannot afford the tariff are not collected, so their revenue is lost against the OPEX.
+
+    DAG edges: Metered_Res_Water -> CollectionRatio, Water_Tariff_Afford -> CollectionRatio
+    """
+    if not installed_meters:
+        return 0.0
+    return collected_meters / installed_meters * (1.0 if share is None else share)
+
+
+def metered_revenue_EUR_yr(consumption_L_d, population_served, tariff_EUR_m3, collection_ratio):
+    """
+    Yearly revenue of a metered area: L/person/day x 365 / 1000 x people served x tariff x effective collection
+    ratio (the billed and affordable share). None without the consumption, people or tariff.
+
+    DAG edges: Water_Tariff_Afford -> CollectionRatio, CollectionRatio -> OPEX_Recovery
+    """
+    if consumption_L_d is None or not population_served or tariff_EUR_m3 is None:
+        return None
+    return consumption_L_d * DAYS_PER_YEAR / 1000.0 * population_served * tariff_EUR_m3 * collection_ratio
+
+
 HOURS_PER_DAY = 24
 SECONDS_PER_HOUR = 3600
 

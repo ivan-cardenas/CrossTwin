@@ -53,8 +53,8 @@ HELP = {
     "water.opex": {
         "title": "OPEX",
         "what": "Estimated yearly operating cost of producing the area's water.",
-        "how": "Yearly supply volume multiplied by the average operating cost per m³ over all active extraction wells (energy, chemicals, staff). The bar compares it with a fixed reference budget of €10 000 000 a year.",
-        "eq": ["OPEX (€/yr) = supply (m³/day) × 365 × average cost (€/m³)"],
+        "how": "Yearly supply volume multiplied by the average operating cost per m³ over all active extraction wells (energy, chemicals, staff). The bar shows how much of it the metered revenue of the year covers (only households that can afford the tariff pay); there is no reference budget, and without revenue data the bar is hidden.",
+        "eq": ["OPEX (€/yr) = supply (m³/day) × 365 × average cost (€/m³)", "covered (%) = revenue (€/yr) / OPEX (€/yr) × 100, at most 100"],
     },
     "water.nrw": {
         "title": "Non-Revenue Water (NRW)",

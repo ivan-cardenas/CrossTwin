@@ -80,8 +80,8 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 ## watersupply
 
 - [x] `Network -> Real_Losses` — `NonRevenueWater.pipe` FK links each real loss to the `PipeNetwork` where the leakage is presumed (required for real, forbidden for apparent losses in `clean()`); `calculate_nrw()` returns `real_losses_by_pipe` (m³/day and m³/km/day)
-- [ ] `calculate_collection_ratio()` ignores `userAffordability_PCT` and acceptance rate despite its docstring
-- [ ] `calculate_opex_recovery()` computes directly from stored totals rather than calling `calculate_collection_ratio()` or referencing NRW
+- [ ] `calculate_collection_ratio()` ignores the acceptance rate (`User_Acceptance_WS -> CollectionRatio`); the affordability share is in since 2026-12-09 (confirm: `userAffordability_PCT` read as the max % of income)
+- [ ] `calculate_opex_recovery()` does not reference NRW (revenue follows the year and the affordable collection since 2026-12-10)
 - [ ] `Samples_WQ -> User_Acceptance_WS` — `calculate_water_quality()`'s `acceptance_rate` is `Avg('acceptanceRate')`, unrelated to computed compliance
 - [ ] `WT_Efficiency -> WT_Cost` — `WaterTreatment` has no `save()`
 - [x] `Apparent_Losses -> ILI` — removed from the DAG (IWA ILI counts real losses only); replaced by `Network -> ILI`: `LeakageIndex` per year, UARL = Σ per city (18 Lm + 0.8 Nc + 25 Lp) x P with the city's editable `CoverageWaterSupply.avg_pressure_m` (2026-11-15)
@@ -210,12 +210,10 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 
 These come from core/dag_status.py, grouped by the sector of the edge's target.
 
-Water (10)
+Water (8)
 - NumberUsers -> Water_Tariff_Afford
 - Total_Extraction -> Area_Drought
-- Water_Tariff_Afford -> CollectionRatio
 - User_Acceptance_WS -> CollectionRatio
-- CollectionRatio -> OPEX_Recovery
 - NRW -> OPEX_Recovery
 - WT_Efficiency -> WT_Cost
 - WT_Efficiency -> Samples_WQ

@@ -308,40 +308,52 @@ def calculate_water_quality(year):
 
 # ── Collection & Revenue Recovery ────────────────────────────────────
 
-def calculate_collection_ratio(adminBund):
-    """Collection ratio: collected meters / installed meters.
+def calculate_collection_ratio(adminBund, year=None):
+    """Collection ratio: collected meters / installed meters, each row's collected meters scaled by the share
+    of its households that can afford the tariff (the stored MeteredResidential.affordable_share, the same
+    chain.effective_collection_ratio that MeteredResidential.save() bills with; a row without one counts in full).
+    For a `year` other than a row's tariff year the share is recomputed with that year's tariff (CPI) and income.
 
     DAG edges:  Metered_Res_Water      → CollectionRatio
-                User_Acceptance_WS     → CollectionRatio
                 Water_Tariff_Afford    → CollectionRatio
+                (User_Acceptance_WS    → CollectionRatio: still a gap)
     """
     neighborhoods = neighborhoods_within(adminBund)
     user_locs = UsersLocation.objects.filter(neighborhood__in=neighborhoods)
     meters = MeteredResidential.objects.filter(userLocation__in=user_locs)
 
-    agg = meters.aggregate(
-        installed=Sum('installed_meters'),
-        collected=Sum('collected_meters'),
-    )
-    installed = agg['installed'] or 0
-    collected = agg['collected'] or 0
+    from . import collection
+
+    cpi = collection.cpi_by_year() if year is not None else None
+    installed = collected = 0.0
+    for meter in meters.select_related('userLocation__neighborhood__district__city'):
+        installed += meter.installed_meters or 0
+        ratio = (collection.meter_collection_ratio(meter, year, cpi) if year is not None
+                 else chain.effective_collection_ratio(meter.collected_meters, meter.installed_meters, meter.affordable_share))
+        collected += (meter.installed_meters or 0) * ratio
 
     return round(collected / installed * 100, 1) if installed else None
 
 
 def calculate_opex_recovery(year, adminBund):
-    """OPEX recovery percentage.
+    """OPEX recovery percentage of `year`: the year's revenue (price, income and consumption of that year, only the
+    households that can afford the tariff pay) over the OPEX of the year.
 
     DAG edges:  OPEX             → OPEX_Recovery
-                CollectionRatio  → OPEX_Recovery
+                CollectionRatio  → OPEX_Recovery (through the revenue)
                 NRW              → OPEX_Recovery
     """
+    from . import collection
+
     neighborhoods = neighborhoods_within(adminBund)
     user_locs = UsersLocation.objects.filter(neighborhood__in=neighborhoods)
-    revenue = (
-        MeteredResidential.objects
-        .filter(userLocation__in=user_locs, Recovery_EUR__isnull=False)
-        .aggregate(total=Sum('Recovery_EUR'))['total'] or 0
+    # Revenue of `year`: each row's consumption, CPI-inflated tariff and affordable collection of that year
+    # (collection.meter_revenue_EUR; a row without inputs keeps its stored Recovery_EUR).
+    cpi = collection.cpi_by_year()
+    revenue = sum(
+        collection.meter_revenue_EUR(meter, year, cpi) or 0
+        for meter in MeteredResidential.objects.filter(userLocation__in=user_locs)
+        .select_related('userLocation__neighborhood__district__city')
     )
 
     # Get total OPEX for the year
@@ -351,6 +363,7 @@ def calculate_opex_recovery(year, adminBund):
     if total_opex and total_opex > 0:
         return {
             'revenue_EUR': round(revenue, 2),
+            'net_EUR': round(revenue - total_opex, 2),   # negative: the unaffordable, uncollected bills leave OPEX unrecovered
             'total_opex_EUR': round(total_opex, 2),
             'recovery_pct': round(revenue / total_opex * 100, 1),
         }

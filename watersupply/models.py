@@ -218,9 +218,25 @@ class MeteredResidential(models.Model):
         null=True, blank=True,
         help_text="Annual revenue recovered in EUR"
     )
+    affordability_burden_PCT = models.FloatField(
+        null=True, blank=True,
+        help_text="Derived: yearly water bill of the mean household as % of its household income "
+                  "(the Population panel's water quote; None without income or consumption)")
+    affordable_share = models.FloatField(
+        null=True, blank=True,
+        help_text="Derived: share (0-1) of the metered households that can afford the tariff "
+                  "(userAffordability_PCT is the threshold); the rest is not collected")
     last_updated = models.DateTimeField(default=timezone.now)
-    
+
     def save(self, *args, **kwargs):
+        """
+        Recovery = consumption x tariff, billed over the collected meters that can afford the tariff.
+
+        DAG edges: Metered_Res_Water -> CollectionRatio, Water_Tariff_Afford -> CollectionRatio,
+                   CollectionRatio -> OPEX_Recovery (Recovery_EUR)
+        """
+        from .calculations import chain, collection
+
         district = self.userLocation.neighborhood.district
         city = district.city if district else None
         # Get most recent record for this city, not filtered by current year
@@ -229,12 +245,17 @@ class MeteredResidential(models.Model):
         ).order_by('-year').first() if city else None
 
         if consumption_record and self.userLocation.populationServed:
-            collection_ratio = (
-                self.collected_meters / self.installed_meters
-                if self.installed_meters else 0  # ← guard against zero division
-            )
+            # Those who cannot afford the tariff are not collected (missing income keeps the full ratio)
+            self.affordability_burden_PCT, self.affordable_share = collection.affordability_of(
+                self.userLocation.neighborhood_id, self.userTariff_EUR_m3, self.tariffYear,
+                consumption_record.consumption_capita_L_d, self.userAffordability_PCT)
+            collection_ratio = chain.effective_collection_ratio(
+                self.collected_meters, self.installed_meters, self.affordable_share)
             # Use per-capita rate × local population served × collection ratio
             # NOT total_consumption_m3_yr which is already the whole city total
+            self.Recovery_EUR = chain.metered_revenue_EUR_yr(
+                consumption_record.consumption_capita_L_d, self.userLocation.populationServed,
+                self.userTariff_EUR_m3, collection_ratio)
             self.consumption_m3_yr = (
                 consumption_record.consumption_capita_L_d  # L/person/day
                 / 1000                                     # → m³/person/day
@@ -242,7 +263,6 @@ class MeteredResidential(models.Model):
                 * self.userLocation.populationServed       # → m³/yr for this area
                 * collection_ratio                         # → billed portion only
             )
-            self.Recovery_EUR = self.consumption_m3_yr * self.userTariff_EUR_m3
         
         super().save(*args, **kwargs)
     
