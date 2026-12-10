@@ -110,3 +110,67 @@ def meter_revenue_EUR(meter, year, cpi):
         prices.project_value(meter.userTariff_EUR_m3, meter.tariffYear, year, cpi),
         meter_collection_ratio(meter, year, cpi))
     return meter.Recovery_EUR if revenue is None else revenue
+
+
+def assumed_meters(neighborhoods, year=None):
+    """
+    Stand-in meters of the users locations of `neighborhoods` that have no MeteredResidential row, for display only
+    (nothing is stored). ASSUMPTIONS: one meter per home within reach of a pipe, all of them functional, and the
+    collected ones are those of homes that can afford the published Vitens tariff of `year` (CPI-projected; mean
+    household of the neighborhood, threshold chain.WATER_AFFORDABILITY_THRESHOLD_PCT; all of them without an income
+    or consumption figure). Revenue is excl. VAT and Tap Water Tax.
+
+    Returns {'installed', 'functional', 'collected', 'revenue_EUR'} (meter counts; revenue 0 without consumption).
+
+    DAG edges: NumberUsers -> Metered_Res_Water, Water_Tariff_Afford -> CollectionRatio,
+               CollectionRatio -> OPEX_Recovery
+    """
+    from Energy.calculations import prices
+    from watersupply.models import ConsumptionCapita, MeteredResidential, UsersLocation
+
+    from . import chain
+    from .users import neighborhood_users
+
+    year = year or max(chain.PUBLISHED_WATER_TARIFF)
+    tariff_year = chain.published_tariff_year(year)
+    locations = list(
+        UsersLocation.objects.filter(neighborhood__in=neighborhoods, buffer_m__isnull=False)
+        .exclude(pk__in=MeteredResidential.objects.values('userLocation_id'))
+        .select_related('neighborhood__district__city'))
+    by_buffer = {}
+    for location in locations:
+        by_buffer.setdefault(location.buffer_m, []).append(location.neighborhood_id)
+    homes = {}
+    for buffer_m, ids in by_buffer.items():
+        homes.update(neighborhood_users(ids, buffer_m))
+
+    out = {'installed': 0, 'functional': 0, 'collected': 0.0, 'revenue_EUR': 0.0}
+    cpi = cpi_by_year() if locations else {}
+    records = {}
+    for location in locations:
+        found = homes.get(location.neighborhood_id)
+        installed = found.dwellings_served if found else 0
+        if not installed:
+            continue
+        hood = location.neighborhood
+        city = hood.district.city if hood.district else None
+        if city not in records:
+            records[city] = ConsumptionCapita.for_year(city, year) if city else None
+        litres = records[city].consumption_capita_L_d if records[city] else None
+
+        share = None
+        income, size = household_income_EUR_yr(hood.pk, year)
+        if litres is not None and size and income:
+            bill = chain.published_bill_EUR_yr(litres * size * chain.DAYS_PER_YEAR / 1000.0, 1, tariff_year)[0]
+            share = chain.affordable_share(chain.water_burden_pct(
+                prices.project_value(bill, tariff_year, year, cpi), income))
+        collected = installed * chain.effective_collection_ratio(installed, installed, share)
+
+        out['installed'] += installed
+        out['functional'] += installed
+        out['collected'] += collected
+        if litres is not None and location.populationServed:
+            m3 = litres * location.populationServed * chain.DAYS_PER_YEAR / 1000.0
+            kept = chain.published_bill_EUR_yr(m3, installed, tariff_year)[1]
+            out['revenue_EUR'] += prices.project_value(kept, tariff_year, year, cpi) * collected / installed
+    return out

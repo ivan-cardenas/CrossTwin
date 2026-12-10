@@ -7,7 +7,8 @@ from django.db.models import Sum, Avg
 from django.apps import apps
 
 from .models import *
-from .calculations import chain
+from administrative.admin_units import neighborhoods_within
+from .calculations import chain, collection
 from .calculations.opex import opex_total_EUR
 from administrative.admin_units import resolve_admin_unit
 from administrative.calculations.population import DEFAULT_SCENARIO, get_population, is_extrapolated, population_params
@@ -91,6 +92,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
 
     # Collection ratio (DAG: Metered_Res_Water → CollectionRatio)
     collection_ratio = calculate_collection_ratio(adminUnit, year)
+    assumed_meters = collection.assumed_meters(neighborhoods_within(adminUnit), year)['installed']
 
     # OPEX recovery (DAG: OPEX → OPEX_Recovery)
     opex_recovery = calculate_opex_recovery(year, adminUnit)
@@ -134,6 +136,7 @@ def _get_adminUnit_data(level, location, year, pop_scenario=DEFAULT_SCENARIO, po
         'co2_kg_day':           co2_kg_day,
         'water_quality':        water_quality,
         'collection_ratio':     collection_ratio,
+        'assumed_meters':       assumed_meters,
         'opex_recovery':        opex_recovery,
         'coverage':             coverage,
         'drought':              drought,
@@ -425,6 +428,7 @@ def _build_indicators(data, consumption_override=None, rain_mm=None, climate_key
         'acceptance_rate':       wq.get('acceptance_rate'),
         # Quality game, collection & recovery
         **quality,
+        'assumed_meters':        data.get('assumed_meters', 0),
         # Coverage
         'covered_area_km2':      cov.get('covered_area_km2', 0),
         'households_covered':    cov.get('households_covered', 0),

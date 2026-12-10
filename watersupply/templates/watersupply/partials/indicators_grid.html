@@ -290,6 +290,7 @@
     <div class="card-value">{% if indicators.collection_ratio != None %}{{ indicators.collection_ratio }}{% else %}—{% endif %}</div>
     <div class="card-unit">% of meters collected</div>
     <div class="card-unit">Samples OK {{ indicators.wq_compliance_pct }}% · Users accepting {{ indicators.wq_acceptance_pct }}%{% if indicators.opex_recovery_pct != None %} · OPEX recovered {{ indicators.opex_recovery_pct }}%{% endif %}</div>
+    {% if indicators.assumed_meters %}<div class="card-unit">{{ indicators.assumed_meters }} meters assumed: one per home served, all functional, Vitens tariff</div>{% endif %}
     {% if indicators.wq_baseline_assumed %}<div class="card-unit">Assumed baseline: no treatment samples for this year</div>{% endif %}
   </div>
 

@@ -693,7 +693,7 @@ $p_{\text{year}}$ = \code{EnergyTariff.electricity\_price(year)} = $p_{\text{con
   V_{\text{yr}} &= \frac{\texttt{consumption\_capita\_L\_d}}{1000} \times 365 \times \texttt{populationServed} \times \gamma \\
   \texttt{Recovery\_EUR} &= V_{\text{yr}} \times \texttt{userTariff\_EUR\_m3}
 \end{align}
-Uses the city's most recent \code{ConsumptionCapita} record (not filtered by year), applied to local \code{populationServed} rather than the whole-city \code{total\_consumption\_m3\_yr}.
+The collected share is capped at 1. Uses the city's most recent \code{ConsumptionCapita} record (not filtered by year), applied to local \code{populationServed} rather than the whole-city \code{total\_consumption\_m3\_yr}.
 
 \subsection{Collection ratio --- \code{calculate\_collection\_ratio()}}
 \textbf{Location:} \code{watersupply/calculations/indicators.py:184}
@@ -701,6 +701,13 @@ Uses the city's most recent \code{ConsumptionCapita} record (not filtered by yea
   \text{CR\%} = \frac{\sum \texttt{collected\_meters}}{\sum \texttt{installed\_meters}} \times 100
 \end{equation}
 \textbf{DAG edges:} \dagedge{Metered\_Res\_Water $\rightarrow$ CollectionRatio}, \dagedge{User\_Acceptance\_WS $\rightarrow$ CollectionRatio}, \dagedge{Water\_Tariff\_Afford $\rightarrow$ CollectionRatio} --- \statuspartial{} (the collected meters are scaled by the stored \code{affordable\_share}; the acceptance rate only enters the dashboard what-if \code{\_quality\_whatif}). Household bill $B = c \cdot 365/1000 \cdot n \cdot \tau$ ($c$ L/person/day, $n$ household size, $\tau$ tariff) against the household income $Y = Y_{std} \cdot e$ (CBS standardised income, equivalence scale): burden $b = 100\,B/Y$, the Population panel's water quote; affordable share $s = 1$ if $b \le \theta$, else $\theta / b$, with $\theta$ = \code{userAffordability\_PCT} read as the maximum share of income (default 3\,\%, UNDP HDR 2006); effective ratio = collected / installed $\cdot\, s$ (\code{watersupply/calculations/chain.py::affordable\_share}, \code{effective\_collection\_ratio}). For a year $t$ other than the tariff year the tariff is inflated with the CPI and $Y$ is that of $t$ (observed, else trend), so the collection changes with time (\code{collection.meter\_collection\_ratio}). The share is a smooth mean-burden rule, not a measured payment rate
+
+\subsection{Assumed meters --- \code{assumed\_meters()}}
+\textbf{Location:} \code{watersupply/calculations/collection.py::assumed\_meters}; \code{chain.published\_bill\_EUR\_yr}
+\begin{align}
+  B &= v\,V + f\,n + b\,V, \qquad R = (v\,V + f\,n)/1.09
+\end{align}
+For users locations without a \code{MeteredResidential} row, dashboard only: installed = functional = homes served by a pipe ($n$), collected = $n \cdot s$ with $s$ the affordable share of the mean household's bill $B$ ($v$ volumetric, $f$ capacity charge, $b$ Tap Water Tax, $V$ volume; published Vitens tariff, CPI-projected) against its income (threshold 3\,\%). $R$ = revenue excl.\ VAT and tax. All \textbf{assumptions}; nothing is stored.
 
 \subsection{Water supply users --- \code{UsersLocation.save()}}
 \textbf{Location:} \code{watersupply/models.py::UsersLocation.save}; \code{watersupply/calculations/users.py::neighborhood\_users}

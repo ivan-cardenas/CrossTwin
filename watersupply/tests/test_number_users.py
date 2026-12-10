@@ -14,6 +14,8 @@ from builtup.models import Building, Property
 from housing.models import HouseholdSize
 from importer.batching import deferred_cascades
 from watersupply import signals
+from watersupply.calculations import chain, collection
+from watersupply.calculations.users import neighborhood_users
 from watersupply.models import CoverageWaterSupply, MeteredResidential, PipeNetwork, UsersLocation
 
 from .factories import make_consumption_capita, make_neighborhood, make_polygon, make_users_location
@@ -87,6 +89,25 @@ class NumberUsersTests(TestCase):
     def test_a_shop_has_no_users(self):
         self._dwelling(X, Y, usage=("Shop function",))
         self.assertEqual(self._users().usersTotal, 6)
+
+    def test_assumed_meters_without_metered_rows(self):
+        make_consumption_capita(city=self.city, year=2026, consumption_capita_L_d=100.0)
+        CoverageWaterSupply.objects.create(city=self.city, year=2025, buffer_m=500,
+                                           coveredArea_km2=0, coveragePCT=0)
+        self._pipe()
+        location = self._users()
+        homes = neighborhood_users([location.neighborhood_id], location.buffer_m)[location.neighborhood_id]
+        out = collection.assumed_meters([location.neighborhood_id], 2026)
+        n = homes.dwellings_served
+        self.assertEqual((out['installed'], out['functional'], out['collected']), (n, n, n))
+        m3 = 0.1 * 365 * location.populationServed
+        self.assertAlmostEqual(out['revenue_EUR'], (1.34 * m3 + 56.68 * n) / 1.09)
+        self.assertEqual(MeteredResidential.objects.count(), 0)
+
+    def test_published_bill(self):
+        paid, kept = chain.published_bill_EUR_yr(100.0, 1, 2026)
+        self.assertAlmostEqual(paid, 134.0 + 56.68 + 47.7)
+        self.assertAlmostEqual(kept, 190.68 / 1.09)
 
     def test_metered_billing_follows_the_population_served(self):
         make_consumption_capita(city=self.city, year=2025, consumption_capita_L_d=100.0)

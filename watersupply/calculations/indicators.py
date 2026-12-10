@@ -325,6 +325,10 @@ def calculate_collection_ratio(adminBund, year=None):
         ratio = (collection.meter_collection_ratio(meter, year, cpi) if year is not None
                  else chain.effective_collection_ratio(meter.collected_meters, meter.installed_meters, meter.affordable_share))
         collected += (meter.installed_meters or 0) * ratio
+    # locations without a metered row: assumed meters (collection.assumed_meters)
+    assumed = collection.assumed_meters(neighborhoods, year)
+    installed += assumed['installed']
+    collected += assumed['collected']
 
     return round(collected / installed * 100, 1) if installed else None
 
@@ -348,7 +352,7 @@ def calculate_opex_recovery(year, adminBund):
         collection.meter_revenue_EUR(meter, year, cpi) or 0
         for meter in MeteredResidential.objects.filter(userLocation__in=user_locs)
         .select_related('userLocation__neighborhood__district__city')
-    )
+    ) + collection.assumed_meters(neighborhoods, year)['revenue_EUR']
 
     # Get total OPEX for the year
     opex_record = OPEX.objects.filter(year=year).first()

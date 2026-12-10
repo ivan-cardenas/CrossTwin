@@ -159,13 +159,13 @@ def affordable_share(burden_pct, threshold_pct=WATER_AFFORDABILITY_THRESHOLD_PCT
 def effective_collection_ratio(collected_meters, installed_meters, share=None):
     """
     Collected / installed meters, 0..1, scaled by the affordable share (1 when unknown): the meters whose
-    households cannot afford the tariff are not collected, so their revenue is lost against the OPEX.
+    households cannot afford the tariff are not collected, so their revenue is lost against the OPEX. At most 1.
 
     DAG edges: Metered_Res_Water -> CollectionRatio, Water_Tariff_Afford -> CollectionRatio
     """
     if not installed_meters:
         return 0.0
-    return collected_meters / installed_meters * (1.0 if share is None else share)
+    return min(1.0, collected_meters / installed_meters) * (1.0 if share is None else share)
 
 
 def metered_revenue_EUR_yr(consumption_L_d, population_served, tariff_EUR_m3, collection_ratio):
@@ -339,6 +339,21 @@ def published_tariff_year(year):
         return None
     earlier = [y for y in PUBLISHED_WATER_TARIFF if y <= year]
     return max(earlier) if earlier else min(PUBLISHED_WATER_TARIFF)
+
+
+def published_bill_EUR_yr(consumption_m3_yr, connections, tariff_year):
+    """
+    Yearly bill at the published tariff of `connections` homes using `consumption_m3_yr` together, EUR in the prices
+    of `tariff_year`: (what the households pay, incl. VAT and Tap Water Tax; what the company keeps, excl. both).
+    An unknown tax rate (2027) adds none. None without a published tariff or consumption.
+
+    DAG edges: Water_Tariff_Afford -> CollectionRatio, CollectionRatio -> OPEX_Recovery
+    """
+    tariff = published_tariff(tariff_year)
+    if tariff is None or consumption_m3_yr is None:
+        return None
+    charged = tariff['volumetric_EUR_m3'] * consumption_m3_yr + tariff['capacity_EUR_yr'] * connections
+    return charged + (tariff['bol_EUR_m3'] or 0.0) * consumption_m3_yr, charged / (1 + VAT_RATE)
 
 
 def estimate_mains_km(connections, m_per_connection=MAINS_M_PER_CONNECTION):

@@ -232,7 +232,8 @@ class MeteredResidential(models.Model):
         """
         Recovery = consumption x tariff, billed over the collected meters that can afford the tariff.
 
-        DAG edges: Metered_Res_Water -> CollectionRatio, Water_Tariff_Afford -> CollectionRatio,
+        DAG edges: NumberUsers -> Metered_Res_Water (population served),
+                   Metered_Res_Water -> CollectionRatio, Water_Tariff_Afford -> CollectionRatio,
                    CollectionRatio -> OPEX_Recovery (Recovery_EUR)
         """
         from .calculations import chain, collection

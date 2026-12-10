@@ -1,6 +1,6 @@
 # TODO — Unimplemented DAG Edges
 
-The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 108 distinct edges (109 edge lines; `Total_Water_Prod -> OPEX` is listed twice; recount 2026-12-08, `core/test_dag.py::parse_dag`). **69 are backed by real derivation logic** (15 partial, 22 gaps, 2 lagged) (count as in `docs/claude/DAG_COVERAGE.md`) — a `save()` method or a `calculations.py` function that actually reads the source field, not just a docstring claiming the edge. The rest are either flat stored fields with no computation, or `calculations.py` functions whose docstring claims an edge the code doesn't implement.
+The DPSIR causal graph in [`core/DAG.dot`](core/DAG.dot) defines 110 distinct edges (recount 2026-12-10, from `core/dag_status.py`): **72 implemented**, 22 partial, 14 gaps, 2 lagged. Implemented means a `save()` method or a calculation function actually reads the source field, not just a docstring claiming the edge. Details per edge: `docs/claude/DAG_COVERAGE.md`.
 
 This file tracks the gaps, grouped by app. When one is closed, move it to the "Done" note at the bottom (or delete the line) and add the `# DAG edges:` comment to the implementing function per the convention in `CLAUDE.md`.
 
@@ -70,26 +70,25 @@ This file tracks the gaps, grouped by app. When one is closed, move it to the "D
 - [ ] `Water_Tariff_Afford -> Income_Expenses` (rent and mortgage are derived since 2026-12-07; the income is imported from CBS as the mean standardised disposable income, not a median) — `HousingAffordability.medianRent`/`medianMortgage`/`medianIncome` were typed inputs, never pulled from `Mortgage`, `Rentals`, or watersupply tariffs (the stress level itself is now derived: `Income_Expenses`/`Social_Profile -> Affordability_Stress`)
 - [ ] Validate the affordability-stress parameters (`housing/calculations/chain.py`): 30/40 % bands on gross income (Eurostat uses disposable income) and the `SES_WEIGHT` = 10 %/SD, which is a calibration assumption without a published coefficient; run a sensitivity check
 - [ ] `Credit_Supply -> Mortgage` — unimplemented
-- [ ] No `NumberUsers` model — `NumberUsers -> Water_Tariff_Afford` unimplemented (`MeteredResidential.userAffordability_PCT` is a flat input)
+- [ ] `NumberUsers -> Water_Tariff_Afford` is partial: `OPEX.costPerUser_EUR_yr` is derived, but the share of income (`MeteredResidential.userAffordability_PCT`) is still an input
 - [ ] `Zoning_Status -> New_Units` — `calculate_new_units()` (`housing/calculations/indicators.py`) sums `HousingProject.project_units` and never reads `ZoningArea` / zoning status
 - [ ] `New_Units -> Housing_Supply` is partial — completed projects are counted on the dashboard but never added to `HousingSupplyDemand.supply_units` (see the supply derivation item above)
-- [ ] `Housing_Supply -> Property`, `Property -> Rent`, `Property -> Affordability_Stress`, `Mortgage -> Affordability_Stress` (direct edge) — `calculate_property_indicators()` / `calculate_rent_indicators()` only average stored `Property` / `Rentals` fields; no `save()` derives rent or stress from property values
+- [ ] `Housing_Supply -> Property`, `Property -> Affordability_Stress`, `Mortgage -> Affordability_Stress` (direct edge, partial) — not derived from property values (`Property -> Rent` is done, 2026-12-10)
 - [ ] `Central_Bank -> Mortgage` — `calculate_mortgage_indicators()` shows `CentralBankPolicy` next to averaged `Mortgage` rows; no payment is derived from the policy rate / LTV / LTI limits (same situation as `Credit_Supply -> Mortgage`)
 - [x] `Buildings` can get height value from DSM — every save without a height is measured from the DSM (`physicalEnv/signals.py::building_height_from_dsm`, a `pre_save` receiver: builtup may not import physicalEnv; `building_heights.height_from_dsm`), collected and measured once per `deferred_cascades()` block in bulk writes; map-editor buildings are never measured (a what-if over a replaced building would take the old roof), they keep their own height / floors × 3 m above the ground; imports already filled it (`_fill_building_heights`, `fill_under_dsm`)
 
 ## watersupply
 
 - [x] `Network -> Real_Losses` — `NonRevenueWater.pipe` FK links each real loss to the `PipeNetwork` where the leakage is presumed (required for real, forbidden for apparent losses in `clean()`); `calculate_nrw()` returns `real_losses_by_pipe` (m³/day and m³/km/day)
-- [ ] `calculate_collection_ratio()` ignores the acceptance rate (`User_Acceptance_WS -> CollectionRatio`); the affordability share is in since 2026-12-09 (confirm: `userAffordability_PCT` read as the max % of income)
+- [ ] Quality-to-payment chain is only an assumed what-if (water panel, *Quality* tab, 2026-12-10): `WT_Efficiency -> Samples_WQ -> User_Acceptance_WS -> CollectionRatio` (`watersupply/views.py::_quality_whatif`). The 99 % target, the 5 %-per-point sensitivity and the linear forms need data or literature; `calculate_collection_ratio()` and the stored `Recovery_EUR` ignore acceptance
 - [ ] `calculate_opex_recovery()` does not reference NRW (revenue follows the year and the affordable collection since 2026-12-10)
-- [ ] `Samples_WQ -> User_Acceptance_WS` — `calculate_water_quality()`'s `acceptance_rate` is `Avg('acceptanceRate')`, unrelated to computed compliance
+- [ ] `WaterTreatment.acceptanceRate` is a stored field unrelated to compliance (`calculate_water_quality()` averages it); decide whether to use it to calibrate the what-if or drop it
 - [ ] `WT_Efficiency -> WT_Cost` — `WaterTreatment` has no `save()`
 - [x] `Apparent_Losses -> ILI` — removed from the DAG (IWA ILI counts real losses only); replaced by `Network -> ILI`: `LeakageIndex` per year, UARL = Σ per city (18 Lm + 0.8 Nc + 25 Lp) x P with the city's editable `CoverageWaterSupply.avg_pressure_m` (2026-11-15)
 - [ ] Non-latest-year `SupplySecurity` records aren't refreshed by signals — `OPEX`/`ExtractionWater`/`MeteredResidential`/`ImportedWater` carry no year field, so only the latest `OPEX`/`SupplySecurity` record is refreshed
 - [ ] `Total_Extraction -> Area_Drought` — `calculate_drought_area()` only sums stored `AreaAffectedDrought` polygons; design in `docs/groundwater_drought_damage_plan.md` / `docs/groundwater_drought_damage.md`
-han
 - [x] `Energy_Consumption -> OPEX` — not a term of `OPEX.save()` (the energy cost is assumed inside each well's `opex_EUR_m3`); decide whether to keep it implicit or derive it from `Energy_Consumption` x `ElectricityCost` (2026-11-14: derived in `OPEX.save()`, pump kWh x province price, replacing each well's `energy_EUR_m3`)
-- [ ] `WT_Efficiency -> Samples_WQ` — `calculate_water_quality()` averages `treatment_efficiency` beside the compliance ratio, but efficiency does not affect it (`Samples_Taken -> Samples_WQ` = ok / taken is fine)
+- [ ] Check the Quality tab in the browser (Plan mode, both themes)
 
 ---
 
@@ -206,20 +205,14 @@ Existing three-layer pattern (`calculations.py` + `views.py` + templates, see CL
 
 - [ ] Add "Various Forest Assets Pack" (https://skfb.ly/pCEzX) by Dari is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). to reference in the map for 3D model
 
-## Missing edges (21 gaps)
+## Missing edges (14 gaps)
 
 These come from core/dag_status.py, grouped by the sector of the edge's target.
 
-Water (8)
-- NumberUsers -> Water_Tariff_Afford
+Water (3)
 - Total_Extraction -> Area_Drought
-- User_Acceptance_WS -> CollectionRatio
 - NRW -> OPEX_Recovery
 - WT_Efficiency -> WT_Cost
-- WT_Efficiency -> Samples_WQ
-- Samples_WQ -> User_Acceptance_WS
-
-(The ninth item is Total_Extraction -> Area_Drought; the tenth is User_Acceptance_WS -> CollectionRatio; both listed above.)
 
 Housing (7)
 - Housing_Demand -> Zoning_Status
@@ -228,7 +221,6 @@ Housing (7)
 - Zoning_Status -> Property
 - Zoning_Status -> New_Units
 - Property -> Affordability_Stress
-- Property -> Rent
 - Credit_Supply -> Mortgage
 
 Heat (2)
@@ -239,24 +231,41 @@ Nature (2)
 - UTCI -> NBS
 - PET -> NBS
 
-### Partial edges (15)
+### Partial edges (22)
 
 These have only part of their logic, for example only as a dashboard what-if:
-- Streets -> Buildings
+
+Water (8)
+- OPEX -> Water_Tariff_Afford
+- NumberUsers -> Water_Tariff_Afford
 - CityArea -> Network
-- RS_Imagery -> LandCover
-- Green_Area -> Vegetation_Coverage
-- House_Price_Index -> Property
+- Water_Tariff_Afford -> CollectionRatio
+- CollectionRatio -> OPEX_Recovery
+- WT_Efficiency -> Samples_WQ
+- Samples_WQ -> User_Acceptance_WS
+- User_Acceptance_WS -> CollectionRatio
+
+Housing (10)
 - New_Units -> Housing_Supply
+- House_Price_Index -> Property
 - Property -> Mortgage
-- Central_Bank -> Mortgage
 - Water_Tariff_Afford -> Income_Expenses
 - Energy_Cost -> Income_Expenses
-- Mortgage -> Income_Expenses
-- Rent -> Income_Expenses
 - Income_Expenses -> Affordability_Stress
 - Mortgage -> Affordability_Stress
+- Mortgage -> Income_Expenses
+- Rent -> Income_Expenses
+- Central_Bank -> Mortgage
+
+Nature (1)
+- Green_Area -> Vegetation_Coverage
+
+Energy (1)
 - Total_Water_Prod -> Energy_Consumption
+
+Urban form (2)
+- Streets -> Buildings
+- RS_Imagery -> LandCover
 
 ### Lagged edges (2)
 
